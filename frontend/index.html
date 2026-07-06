@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FluentGo - AI 英语口语陪练</title>
+    <style>
+        /* ===== 基础样式 ===== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: #f0f4f8;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* ===== 主容器 ===== */
+        .app {
+            width: 100%;
+            max-width: 480px;
+            min-height: 100vh;
+            background: #ffffff;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 0 20px rgba(0,0,0,0.05);
+        }
+
+        /* ===== 标题栏 ===== */
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+            text-align: center;
+            padding: 24px 16px 20px;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+
+        .header .subtitle {
+            font-size: 14px;
+            opacity: 0.85;
+        }
+
+        /* ===== 对话区 ===== */
+        .chat-area {
+            flex: 1;
+            padding: 16px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .message {
+            max-width: 85%;
+            padding: 12px 16px;
+            border-radius: 16px;
+            font-size: 15px;
+            line-height: 1.6;
+            word-break: break-word;
+        }
+
+        .message.ai {
+            align-self: flex-start;
+            background: #f0f4f8;
+            color: #333;
+            border-bottom-left-radius: 4px;
+        }
+
+        .message.user {
+            align-self: flex-end;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+            border-bottom-right-radius: 4px;
+        }
+
+        .message .label {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+            opacity: 0.7;
+        }
+
+        /* ===== 底部控制栏 ===== */
+        .controls {
+            padding: 16px;
+            border-top: 1px solid #e8ecf0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .mic-button {
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            border: none;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+            font-size: 18px;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+            transition: transform 0.15s, box-shadow 0.15s;
+        }
+
+        .mic-button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.5);
+        }
+
+        .mic-button:active {
+            transform: scale(0.96);
+        }
+
+        .mic-button .icon {
+            font-size: 28px;
+            line-height: 1;
+        }
+
+        .mic-button .text {
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .hint {
+            font-size: 13px;
+            color: #8e9aaf;
+        }
+
+        /* ===== 状态栏 ===== */
+        .status-bar {
+            padding: 8px 16px;
+            background: #fafbfc;
+            border-top: 1px solid #e8ecf0;
+            text-align: center;
+            font-size: 12px;
+            color: #8e9aaf;
+        }
+
+        .status-bar .dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #4caf50;
+            margin-right: 6px;
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <!-- 标题栏 -->
+        <header class="header">
+            <h1>🎤 FluentGo</h1>
+            <p class="subtitle">AI 英语口语陪练</p>
+        </header>
+
+        <!-- 对话区 -->
+        <div class="chat-area" id="chatArea">
+            <div class="message ai">
+                <div class="label">AI</div>
+                Hello! I'm your English speaking partner. Press the microphone button to start practicing!
+            </div>
+        </div>
+
+        <!-- 底部控制栏 -->
+        <div class="controls">
+            <button class="mic-button" id="micButton">
+                <span class="icon">🎤</span>
+                <span class="text">点击开始说话</span>
+            </button>
+            <p class="hint">点击麦克风开始练习英语口语</p>
+        </div>
+
+        <!-- 状态栏 -->
+        <div class="status-bar">
+            <span class="dot"></span>
+            状态：就绪
+        </div>
+    </div>
+
+    <!-- 预留脚本占位 -->
+    <script>
+        // TODO (FG-003): 浏览器录音功能
+        // TODO (FG-005): 上传音频到后端
+        // TODO (FG-007): 接收 AI 回复并显示
+        const micButton = document.getElementById('micButton');
+        const chatArea = document.getElementById('chatArea');
+
+        // 暂未绑定功能，占位供后续任务使用
+        console.log('FluentGo frontend loaded ✓');
+    </script>
+</body>
+</html>
