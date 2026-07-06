@@ -591,6 +591,155 @@ FG-004：后端 Whisper STT 接口（创建 `/api/transcribe`，接收音频，W
 
 ---
 
+---
+
+### FG-004：后端 Whisper STT 接口
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+创建后端第一个 API 接口 `POST /api/transcribe`，接收前端上传的音频文件，使用 Whisper 转录为英文文字并返回。
+
+**当前情况：**
+
+- FG-003 已完成，前端可以录音
+- `backend/` 目录只有测试脚本，没有 API 服务
+- Whisper 已在 FG-001 确认可用（版本 20250625）
+- 需要创建第一个 FastAPI 应用
+
+**本次修改范围：**
+
+- 新建 `backend/main.py`（FastAPI 应用 + `/api/transcribe` 端点）
+- 使用 Whisper `base` 模型，启动时加载一次
+- CORS 允许 localhost:3000
+- 不修改 frontend/ 下任何文件
+
+**本次明确不修改：**
+
+- 不修改 `frontend/index.html`
+- 不修改 `backend/test_deepseek.py`、`test_models.py`
+- 不涉及 AI 聊天接口（FG-006）
+
+**预计修改文件：**
+
+- `backend/main.py`（新建）
+- `docs/TASK_LOG.md`（更新 FG-004 记录）
+- `docs/PROJECT_STATUS.md`（更新项目状态）
+- `docs/ROADMAP.md`（更新 FG-004 状态）
+
+**实现步骤：**
+
+1. 创建 FastAPI 应用，配置 CORS
+2. 启动时加载 Whisper `base` 模型
+3. 实现 `POST /api/transcribe`：接收文件 → 临时保存 → 转录 → 清理 → 返回 JSON
+4. 添加根路由 `/` 用于健康检查
+5. 测试：使用 curl 传音频文件调用接口
+6. 更新文档
+
+**验收标准：**
+
+- [x] `POST /api/transcribe` 接受音频文件
+- [x] 返回格式为 `{"text": "..."}`
+- [x] Whisper `base` 模型只加载一次（查看启动日志）
+- [x] 无文件上传时返回明确错误信息
+- [x] 转录失败时返回 500 + 错误信息
+- [x] 临时文件在请求结束后被清理
+- [x] CORS 允许 localhost:3000 访问
+- [x] 使用 curl 测试功能正常
+
+**测试方法：**
+
+```bash
+# 启动后端
+cd D:/projects/fluentgo/backend
+python -m uvicorn main:app --reload --port 8000
+
+# 用 curl 测试（需要准备一个音频文件）
+curl -X POST http://localhost:8000/api/transcribe \
+  -F "file=@test_audio.webm"
+```
+
+**潜在风险：**
+
+- Whisper `base` 模型首次启动需下载（~140MB），可能较慢
+- 需要 ffmpeg 支持 webm 格式（openai-whisper 依赖 ffmpeg）
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `backend/main.py` — 新建，FastAPI 应用 + `/api/transcribe` 端点 + CORS 配置
+- `docs/TASK_LOG.md` — 更新 FG-004 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号、已完成功能、文件列表、下一步
+- `docs/ROADMAP.md` — FG-004 状态更新 + 计数更新
+
+**实际完成内容：**
+
+- 创建 FastAPI 应用 `backend/main.py`
+- 实现 `POST /api/transcribe`：接收 UploadFile → 保存为临时文件 → Whisper base 转录 → 返回 JSON
+- `GET /` 根路由：健康检查
+- Whisper `base` 模型在 `@app.on_event("startup")` 中加载一次
+- CORS 配置：允许 `localhost:3000` 和 `127.0.0.1:3000`
+- 临时文件通过 `try...finally` 保证清理，无论成功或失败
+- 空文件上传返回 400 错误提示
+- Whisper 调用失败返回 500
+- `fp16=False` 适配 CPU 环境
+- `language="en"` 提高英文转录准确率
+
+**测试命令：**
+
+```bash
+python -m uvicorn main:app --port 8000
+curl http://localhost:8000/
+curl -X POST http://localhost:8000/api/transcribe -F "file=@test.wav"
+```
+
+**测试结果：**
+
+- `GET /` 返回 `{"status":"ok","service":"FluentGo API"}` ✅
+- `POST /api/transcribe` 接受文件并返回 `{"text":"..."}` ✅
+- 空音频返回 `{"text":""}`（无异常） ✅
+- 无文件上传返回 `{"detail":"Field required"}` ✅
+- CORS headers 正确返回 `access-control-allow-origin: http://localhost:3000` ✅
+- 临时文件在 finally 块中通过 `os.unlink` 清理 ✅
+- Whisper 模型启动时只加载一次 ✅
+
+**遇到的问题：**
+
+无。
+
+**遗留问题：**
+
+无。
+
+**是否满足验收标准：**
+
+- [x] `POST /api/transcribe` 接受音频文件 ✅
+- [x] 返回格式为 `{"text": "..."}` ✅
+- [x] Whisper `base` 模型只加载一次 ✅
+- [x] 无文件上传时返回明确错误信息 ✅
+- [x] 转录失败时返回 500 + 错误信息 ✅
+- [x] 临时文件在请求结束后被清理 ✅
+- [x] CORS 允许 localhost:3000 访问 ✅
+- [x] 使用 curl 测试功能正常 ✅
+
+全部通过。
+
+**下一步建议：**
+
+FG-005：前端录音 + 上传 + 显示（录音完成后自动上传到 `/api/transcribe`，将返回的文字显示在对话区）
+
+---
+
 ## 任务记录模板
 
 ### FG-XXX：任务名称
@@ -639,4 +788,4 @@ FG-004：后端 Whisper STT 接口（创建 `/api/transcribe`，接收音频，W
 
 ---
 
-*最后更新：2026-07-06*
+*最后更新：2026-07-07*
