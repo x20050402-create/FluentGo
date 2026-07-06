@@ -15,7 +15,7 @@ from openai import OpenAI
 # 加载 .env
 env_path = Path(__file__).parent / ".env"
 if not env_path.exists():
-    print("❌ 未找到 backend/.env")
+    print("[FAIL] 未找到 backend/.env")
     print("   请复制 backend/.env.example 为 backend/.env")
     print("   然后填入你的 DeepSeek API Key")
     print("   cp backend/.env.example backend/.env")
@@ -36,10 +36,10 @@ api_key = env_vars.get("DEEPSEEK_API_KEY", "")
 base_url = env_vars.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
 model = env_vars.get("DEEPSEEK_MODEL", "deepseek-chat")
 
-if not api_key or api_key == "sk-your-key-here":
-    print("❌ 未填写真实的 API Key")
+if not api_key or api_key in {"your_api_key_here", "sk-your-key-here"}:
+    print("[FAIL] 未填写真实的 API Key")
     print("   请打开 backend/.env")
-    print("   将 DEEPSEEK_API_KEY=sk-your-key-here 中的 sk-your-key-here")
+    print("   将 DEEPSEEK_API_KEY=your_api_key_here 中的 your_api_key_here")
     print("   替换为你的真实 DeepSeek API Key")
     exit(1)
 
@@ -61,12 +61,12 @@ try:
         max_tokens=100,
     )
     reply = response.choices[0].message.content
-    print("✅ DeepSeek API 连接成功！")
+    print("[OK] DeepSeek API 连接成功！")
     print(f"   AI 回复: {reply}")
     print()
     print("FG-001 环境检查可以标记为完成。")
 except Exception as e:
-    print(f"❌ DeepSeek API 调用失败")
+    print(f"[FAIL] DeepSeek API 调用失败")
     print(f"   错误信息: {e}")
     print()
     print("请检查：")

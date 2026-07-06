@@ -9,7 +9,7 @@
 
 | 编号 | 任务 | 说明 | 状态 |
 |------|------|------|------|
-| FG-001 | 环境检查与确认 | Python ✅ Whisper ✅ FastAPI ✅ openai SDK ✅ DeepSeek API Key 待确认 | 🔄 进行中 |
+| FG-001 | 环境检查与确认 | Python ✅ Whisper ✅ FastAPI ✅ openai SDK ✅ DeepSeek API ✅ | ✅ 已完成 |
 
 ---
 
@@ -74,8 +74,8 @@
 ## 任务计数
 
 - 总计：17 个
-- 已完成：0
-- 进行中：1（FG-001 待 DeepSeek API Key 确认）
+- 已完成：1（FG-001）
+- 进行中：0
 - 待开始：16
 
 ---

@@ -8,11 +8,9 @@
 
 ## 当前任务
 
-**任务编号：** FG-001
-**任务名称：** 环境检查与确认
-**状态：** 🔄 进行中
+无。
 
-阻塞原因：DeepSeek API Key 尚未验证。等待用户在 `backend/.env` 中填写真实 Key 后运行测试脚本。
+等待下一个任务指令。
 
 ---
 
@@ -57,8 +55,8 @@ FG-001：环境检查与确认
 ### FG-001：环境检查与确认
 
 **开始日期：** 2026-06-29  
-**完成日期：** —  
-**任务状态：** 🔄 进行中
+**完成日期：** 2026-06-29
+**任务状态：** ✅ 已完成
 
 ---
 
@@ -119,7 +117,7 @@ FG-001：环境检查与确认
 - [x] `backend/.env.example` 已创建
 - [x] `.gitignore` 已创建（含 `.env`）
 - [x] `backend/test_deepseek.py` 已创建
-- [ ] DeepSeek API 测试脚本返回成功
+- [x] DeepSeek API 测试脚本返回成功
 
 **测试方法：**
 
@@ -221,17 +219,25 @@ openai SDK installed: 2.44.0
 
 ---
 
-**检查 6：DeepSeek API Key**
+**检查 6：DeepSeek API**
 
-状态：⏳ 等待用户手动操作
+命令：
+```
+python backend/test_deepseek.py
+```
 
-用户需要：
-1. 复制 `backend/.env.example` 为 `backend/.env`
-2. 打开 `backend/.env`
-3. 将 `DEEPSEEK_API_KEY=sk-your-key-here` 替换为真实 Key
-4. 告知我已填写，我运行 `python backend/test_deepseek.py` 验证
+实际输出（关键部分）：
+```
+[OK] DeepSeek API 连接成功！
+   AI 回复: Hello! Of course, I'd be happy to help you practice English.
+   What would you like to work on today? For example, we could focus on
+   conversation, grammar, vocabulary, pronunciation, or writing...
+```
 
-结果：⏳ 待验证
+模型：`deepseek-v4-flash`（用户在 .env 中指定）
+Base URL：`https://api.deepseek.com`
+
+结果：✅ 通过
 
 ---
 
@@ -245,9 +251,60 @@ openai SDK installed: 2.44.0
 
 ---
 
-#### 四、当前阻塞
+#### 四、任务后记录
 
-DeepSeek API Key 未验证。FG-001 不可标记为完成。
+**实际修改文件：**
+
+- `docs/TASK_LOG.md` — 补写 FG-001 完整记录
+- `backend/.env.example` — 新建，环境变量模板
+- `.gitignore` — 新建，排除 .env / __pycache__ / 临时音频
+- `backend/test_deepseek.py` — 新建，API 连通性测试脚本
+
+**实际完成内容：**
+
+- 6 项环境检查全部通过：Python 3.14.5、Whisper 20250625、FastAPI 0.137.2、Uvicorn、openai SDK 2.44.0
+- 用户填写 DeepSeek API Key 后运行测试脚本
+- DeepSeek API 测试成功，模型 `deepseek-v4-flash`，AI 正常返回英文回复
+- 回复内容："Hello! Of course, I'd be happy to help you practice English..."
+
+**测试命令：**
+
+```
+python backend/test_deepseek.py
+```
+
+**测试结果：**
+
+DeepSeek API 连接成功。AI 用英文回复了口语练习邀请，内容合理，格式正确。
+终端输出含部分 GBK 编码乱码（Windows 中文终端），不影响功能。
+
+**遇到的问题：**
+
+- Windows 终端 GBK 编码无法处理 emoji（✅/❌），已将 test_deepseek.py 中 emoji 替换为 `[OK]` / `[FAIL]`
+- 终端输出中文部分仍显示乱码，但不影响 API 调用结果的判断
+
+**遗留问题：**
+
+- 终端 GBK 编码问题需后续处理（不影响功能，可在后续任务中统一设置 UTF-8）
+- test_deepseek.py 中仍有一部分中文 print 在 GBK 终端显示乱码，可后续替换为英文
+
+**是否满足验收标准：**
+
+- [x] Python 版本 ≥ 3.10 ✅
+- [x] Whisper 可 import ✅
+- [x] FastAPI 可 import，版本已知 ✅
+- [x] Uvicorn 可 import ✅
+- [x] openai SDK 可 import，版本已知 ✅
+- [x] `backend/.env.example` 已创建 ✅
+- [x] `.gitignore` 已创建（含 `.env`）✅
+- [x] `backend/test_deepseek.py` 已创建 ✅
+- [x] DeepSeek API 测试脚本返回成功 ✅
+
+全部通过。
+
+**下一步建议：**
+
+FG-002：前端页面骨架（创建 HTML 页面，包含麦克风按钮和对话区）
 
 ---
 
