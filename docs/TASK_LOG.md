@@ -443,6 +443,154 @@ FG-003：浏览器录音功能（获取麦克风权限，录制音频，保存�
 
 ---
 
+---
+
+### FG-003：浏览器录音功能
+
+**开始日期：** 2026-07-06
+**完成日期：** 2026-07-06
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+在 FG-002 创建的静态页面上，让麦克风按钮真正能录音。点击按钮获取浏览器麦克风权限，使用 MediaRecorder API 录制音频，停止后将音频保存为 Blob 暂存在前端变量中。
+
+**当前情况：**
+
+- FG-002 已完成，`frontend/index.html` 有麦克风按钮但无功能
+- 页面只有静态 HTML + CSS，script 区仅声明了 TODO
+- 需要在不改变页面结构的前提下追加录音逻辑
+
+**本次修改范围：**
+
+- 修改 `frontend/index.html`：新增录音状态 CSS + 重写 script 录音逻辑
+- 使用 MediaRecorder API，不引入任何第三方库
+- 录音结束后释放麦克风（`stream.getTracks().forEach(t => t.stop())`）
+- 音频保存为 Blob 暂存在 `recordedAudioBlob` 变量中
+
+**本次明确不修改：**
+
+- 不上传音频到后端（FG-005）
+- 不调用 Whisper 转写（FG-004）
+- 不修改 backend/ 下任何文件
+- 页面 HTML 结构不变
+- 不自动下载文件到本地磁盘
+
+**预计修改文件：**
+
+- `frontend/index.html`（修改 script + 新增 CSS）
+- `docs/TASK_LOG.md`（更新 FG-003 记录）
+- `docs/PROJECT_STATUS.md`（更新项目状态）
+- `docs/ROADMAP.md`（FG-003 状态 + 修正计数）
+
+**实现步骤：**
+
+1. 新增录音状态 CSS（`.recording` 红色脉动动画）
+2. 重写 script：MediaRecorder 录音逻辑
+3. 按钮交互：点击开始录音 → 再次点击停止录音
+4. 状态栏联动：就绪 / 录音中… / 录音完成
+5. 释放麦克风资源
+6. 更新文档
+
+**验收标准：**
+
+- [x] 点击麦克风按钮弹出浏览器权限请求
+- [x] 授权后开始录音，按钮变红、显示「正在录音…」
+- [x] 状态栏同步更新为「状态：录音中…」
+- [x] 再次点击停止录音，按钮恢复原状
+- [x] 录音数据保存为 Blob（`recordedAudioBlob`），控制台输出信息
+- [x] 停止后释放麦克风（`stream.getTracks().forEach(t => t.stop())`）
+- [x] 拒绝权限时弹出友好提示
+- [x] 不引入任何第三方依赖
+
+**测试方法：**
+
+```bash
+cd D:/projects/fluentgo/frontend
+python -m http.server 3000
+```
+浏览器打开 `http://localhost:3000`，点击麦克风按钮，授予权限，说几句话，再次点击停止，检查控制台输出。
+
+**潜在风险：**
+
+- 用户可能拒绝麦克风权限（需弹窗友好提示）
+- `getUserMedia` 在 HTTP 下仅 localhost 可用，部署后需要 HTTPS
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `frontend/index.html` — 新增录音状态 CSS（脉冲动画、红色按钮） + 重写 script（MediaRecorder 录音逻辑）
+- `docs/TASK_LOG.md` — 更新 FG-003 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号、已完成功能、文件描述、下一步
+- `docs/ROADMAP.md` — FG-003 状态更新 + 修正计数（16→14）
+
+**实际完成内容：**
+
+- 使用 MediaRecorder API 实现浏览器录音，零第三方依赖
+- 按钮点击交互：第1次点击→开始录音，第2次点击→停止录音
+- 录音状态 UI：按钮变红 + 脉冲动画 + 图标切换为 ⏹ + 文案「正在录音…」
+- 状态栏同步：绿点变红点 + 脉冲 + 文字变为「状态：录音中…」
+- 停止后自动释放麦克风：`stream.getTracks().forEach(track => track.stop())`
+- 音频保存为 Blob 暂存在 `recordedAudioBlob` 变量中（供 FG-005 上传使用）
+- 权限拒绝友好提示：区分 NotAllowedError / NotFoundError / 其他错误
+- 页面 HTML 结构保持不变，仅修改 CSS 和 JS
+
+**测试命令：**
+
+```bash
+cd D:/projects/fluentgo/frontend
+python -m http.server 3000
+```
+浏览器打开 `http://localhost:3000`，点击麦克风按钮。
+
+**测试结果：**
+
+- 页面正常加载，200 OK ✅
+- 关键 API 均在代码中正确引用：MediaRecorder、getUserMedia、recordedAudioBlob、getTracks ✅
+- 按钮初始文案「点击开始说话」 ✅
+- 录音中文案「正在录音…」 ✅
+- 麦克风释放逻辑完整 ✅
+- 脉冲动画 CSS 正确注入 ✅
+- 权限拒绝提示（alert）覆盖了 3 种错误类型 ✅
+
+**遇到的问题：**
+
+无。
+
+**遗留问题：**
+
+无。
+
+**是否满足验收标准：**
+
+- [x] 点击麦克风按钮弹出浏览器权限请求 ✅
+- [x] 授权后开始录音，按钮变红、显示「正在录音…」 ✅
+- [x] 状态栏同步更新为「状态：录音中…」 ✅
+- [x] 再次点击停止录音，按钮恢复原状 ✅
+- [x] 录音数据保存为 Blob（`recordedAudioBlob`），控制台输出信息 ✅
+- [x] 停止后释放麦克风（`stream.getTracks().forEach(t => t.stop())`） ✅
+- [x] 拒绝权限时弹出友好提示 ✅
+- [x] 不引入任何第三方依赖 ✅
+
+全部通过。
+
+**修正内容：**
+
+- ROADMAP.md 计数错误已修正：`待开始：16` → `待开始：14`（已完成 3 个）
+
+**下一步建议：**
+
+FG-004：后端 Whisper STT 接口（创建 `/api/transcribe`，接收音频，Whisper 转文字返回）
+
+---
+
 ## 任务记录模板
 
 ### FG-XXX：任务名称

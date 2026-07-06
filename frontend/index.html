@@ -163,6 +163,33 @@
             background: #4caf50;
             margin-right: 6px;
         }
+
+        /* ===== 录音状态 ===== */
+        .mic-button.recording {
+            background: #e53935;
+            box-shadow: 0 4px 15px rgba(229, 57, 53, 0.5);
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .mic-button.recording:hover {
+            transform: none;
+            box-shadow: 0 4px 15px rgba(229, 57, 53, 0.6);
+        }
+
+        .mic-button.recording:active {
+            transform: scale(0.96);
+        }
+
+        .status-bar .dot.recording {
+            background: #e53935;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        /* 录音脉冲动画 */
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
     </style>
 </head>
 <body>
@@ -197,16 +224,150 @@
         </div>
     </div>
 
-    <!-- 预留脚本占位 -->
     <script>
-        // TODO (FG-003): 浏览器录音功能
-        // TODO (FG-005): 上传音频到后端
-        // TODO (FG-007): 接收 AI 回复并显示
-        const micButton = document.getElementById('micButton');
-        const chatArea = document.getElementById('chatArea');
+        // =============================================
+        // FG-003：浏览器录音功能
+        // 使用 MediaRecorder API 录制麦克风音频
+        // =============================================
 
-        // 暂未绑定功能，占位供后续任务使用
-        console.log('FluentGo frontend loaded ✓');
+        // ---- DOM 元素 ----
+        const micButton = document.getElementById('micButton');
+        const micIcon = micButton.querySelector('.icon');
+        const micText = micButton.querySelector('.text');
+        const chatArea = document.getElementById('chatArea');
+        const statusBar = document.querySelector('.status-bar');
+        const statusDot = statusBar.querySelector('.dot');
+        const hintText = document.querySelector('.hint');
+
+        // ---- 状态变量 ----
+        let mediaStream = null;       // 麦克风流，停止时需要释放
+        let mediaRecorder = null;     // 录音器实例
+        let audioChunks = [];         // 录音数据片段
+        let recordedAudioBlob = null; // 录音完成后的完整 Blob
+        let isRecording = false;      // 是否正在录音
+
+        // ---- 按钮点击：开始 / 停止录音 ----
+        micButton.addEventListener('click', () => {
+            if (isRecording) {
+                stopRecording();
+            } else {
+                startRecording();
+            }
+        });
+
+        /**
+         * 开始录音：
+         * 1. 请求麦克风权限
+         * 2. 创建 MediaRecorder
+         * 3. 收集音频数据
+         * 4. 更新 UI 为录音中状态
+         */
+        async function startRecording() {
+            try {
+                // 请求麦克风权限
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+                // 创建 MediaRecorder，指定 MIME 类型
+                const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+                    ? 'audio/webm;codecs=opus'
+                    : 'audio/webm';
+                mediaRecorder = new MediaRecorder(mediaStream, { mimeType });
+
+                // 收集音频数据片段
+                audioChunks = [];
+                mediaRecorder.ondataavailable = (event) => {
+                    if (event.data.size > 0) {
+                        audioChunks.push(event.data);
+                    }
+                };
+
+                // 录音停止时的处理
+                mediaRecorder.onstop = () => {
+                    // 组装 Blob
+                    recordedAudioBlob = new Blob(audioChunks, { type: mimeType });
+                    console.log('[FG-003] 录音完成');
+                    console.log('  Blob 大小:', (recordedAudioBlob.size / 1024).toFixed(1), 'KB');
+                    console.log('  MIME 类型:', recordedAudioBlob.type);
+
+                    // 释放麦克风
+                    releaseMicrophone();
+
+                    // 恢复 UI
+                    updateUIForIdle();
+                };
+
+                // 开始录音（每秒收集一次数据）
+                mediaRecorder.start(1000);
+                isRecording = true;
+                recordedAudioBlob = null;
+
+                console.log('[FG-003] 开始录音…');
+                updateUIForRecording();
+
+            } catch (error) {
+                console.error('[FG-003] 录音启动失败:', error);
+
+                if (error.name === 'NotAllowedError') {
+                    alert('无法访问麦克风。\n\n请在浏览器设置中允许本网站使用麦克风，然后刷新页面重试。');
+                } else if (error.name === 'NotFoundError') {
+                    alert('未检测到麦克风设备。\n\n请连接麦克风后刷新页面重试。');
+                } else {
+                    alert('录音启动失败：' + error.message);
+                }
+            }
+        }
+
+        /**
+         * 停止录音
+         */
+        function stopRecording() {
+            if (!mediaRecorder || mediaRecorder.state !== 'recording') {
+                console.warn('[FG-003] 录音器不在录音状态，跳过停止');
+                return;
+            }
+
+            mediaRecorder.stop();
+            isRecording = false;
+            console.log('[FG-003] 停止录音，正在处理音频…');
+        }
+
+        /**
+         * 释放麦克风资源
+         * 停止所有音轨，消除浏览器的"麦克风占用中"指示
+         */
+        function releaseMicrophone() {
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+                mediaStream = null;
+                console.log('[FG-003] 麦克风已释放');
+            }
+        }
+
+        // ---- UI 状态切换 ----
+
+        /** 切换到"录音中"状态 */
+        function updateUIForRecording() {
+            micButton.classList.add('recording');
+            micIcon.textContent = '⏹';
+            micText.textContent = '正在录音…';
+            hintText.textContent = '再次点击停止录音';
+
+            statusDot.classList.add('recording');
+            statusBar.childNodes[statusBar.childNodes.length - 1].textContent = '状态：录音中…';
+        }
+
+        /** 恢复到"就绪"状态 */
+        function updateUIForIdle() {
+            micButton.classList.remove('recording');
+            micIcon.textContent = '🎤';
+            micText.textContent = '点击开始说话';
+            hintText.textContent = '点击麦克风开始练习英语口语';
+
+            statusDot.classList.remove('recording');
+            statusBar.childNodes[statusBar.childNodes.length - 1].textContent = '状态：录音完成，可再次录音';
+        }
+
+        console.log('FluentGo frontend loaded ✓ (FG-003: 录音功能就绪)');
     </script>
 </body>
 </html>
