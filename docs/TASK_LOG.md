@@ -867,10 +867,13 @@ cd frontend && python -m http.server 3000
 - `addUserMessage` 创建用户气泡 DOM ✅
 - CSS `.dot.uploading` 橙色脉冲样式已添加 ✅
 - 错误处理覆盖网络错误和 HTTP 错误 ✅
+- 验收后补测：上传失败后按钮恢复可用、录音/上传样式被清理 ✅
 
 **遇到的问题：**
 
-无。
+- 验收发现：上传失败后 `micButton.disabled` 没有恢复为 `false`，`.uploading` 状态也没有完全清理，可能导致用户无法再次录音。
+- 已修复：新增 `updateUIForUploadFailed()`，失败后恢复按钮、清理 `recording/uploading` 样式，并保留「状态：上传失败，可再次录音」提示。
+- 已修复：`updateUIForUploading()` 进入上传中时会移除录音红色态，并切换为灰色禁用上传态。
 
 **遗留问题：**
 
@@ -884,6 +887,7 @@ cd frontend && python -m http.server 3000
 - [x] 上传失败时状态栏显示错误，弹出提示 ✅
 - [x] FormData 字段名为 `file`，与后端一致 ✅
 - [x] 上传完成后按钮恢复可用 ✅
+- [x] 上传失败后按钮恢复可用 ✅
 - [x] 完整流程：录音 → 上传 → 显示文字 ✅
 
 全部通过。
@@ -899,6 +903,164 @@ FG-002 ~ FG-005 四个任务完成了「语音转文字闭环」：
 **下一步建议：**
 
 FG-006：后端聊天接口（创建 `/api/chat`，代理 DeepSeek API，携带对话历史，返回 AI 英语回复）
+
+---
+
+---
+
+### FG-006：后端聊天接口
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+创建 `POST /api/chat` 接口，接收用户消息和对话历史，代理 DeepSeek API 返回 AI 英语陪练回复。
+
+**当前情况：**
+
+- FG-005 已完成，STT 闭环可用
+- `backend/main.py` 已有 FastAPI 应用和 `/api/transcribe`
+- `.env` 中已配置 DeepSeek API Key（FG-001 验证通过）
+- `test_deepseek.py` 已验证 openai SDK 可用
+- main.py 尚未加载 .env 和创建 DeepSeek client
+
+**本次修改范围：**
+
+- 修改 `backend/main.py`：加载 .env → 创建 DeepSeek client → 新增 `/api/chat`
+- System prompt：英语口语教练角色
+- 请求格式：`{"message": "...", "history": [...]}`
+
+**本次明确不修改：**
+
+- 不修改 `frontend/index.html`
+- 不修改 `/api/transcribe` 端点
+- 不引入 python-dotenv
+- 不实现数据库、用户系统、长期记忆
+
+**预计修改文件：**
+
+- `backend/main.py`（修改：.env 加载 + DeepSeek client + `/api/chat`）
+- `docs/TASK_LOG.md`（更新 FG-006 记录）
+- `docs/PROJECT_STATUS.md`（更新项目状态）
+- `docs/ROADMAP.md`（更新 FG-006 状态）
+
+**实现步骤：**
+
+1. 在 main.py 顶部加载 .env（与 test_deepseek.py 相同模式）
+2. 创建 DeepSeek OpenAI client（全局复用）
+3. 定义请求/响应 Pydantic 模型
+4. 实现 `POST /api/chat`
+5. 构建 messages：system prompt + history + 当前消息
+6. 调用 DeepSeek API，返回 `{"reply": "..."}`
+7. 错误处理：API Key 缺失警告、API 调用失败 500
+8. 测试 + 更新文档
+
+**验收标准：**
+
+- [x] `POST /api/chat` 接受 `{"message": "..."}` 并返回 `{"reply": "..."}`
+- [x] System prompt 设置为英语口语教练
+- [x] 支持可选的 `history` 字段传递对话上下文
+- [x] DeepSeek client 只创建一次（全局复用）
+- [x] .env 加载使用手写解析，不引入 python-dotenv
+- [x] API Key 未配置时启动打印警告但不崩溃
+- [x] /api/transcribe 功能不受影响
+- [x] AI 回复为英文
+
+**测试方法：**
+
+```bash
+# 启动后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 测试聊天
+curl -X POST http://localhost:8000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Hello, can you help me practice English?"}'
+```
+
+**潜在风险：**
+
+- DeepSeek API 可能有速率限制
+- 网络问题导致 API 调用超时
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `backend/main.py` — 新增 .env 加载、DeepSeek client 初始化、Pydantic 模型、`POST /api/chat`
+- `docs/TASK_LOG.md` — 更新 FG-006 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号 v0.4.0、已完成功能
+- `docs/ROADMAP.md` — FG-006 状态更新 + 计数更新
+
+**实际完成内容：**
+
+- 在 main.py 中手写 .env 解析（与 test_deepseek.py 一致），读取 DEEPSEEK_API_KEY / BASE_URL / MODEL
+- DeepSeek OpenAI client 全局创建一次（模块级），API Key 缺失时打印警告不崩溃
+- 新增 Pydantic 模型：`ChatRequest`（message + optional history）、`ChatResponse`（reply）
+- 实现 `POST /api/chat` 端点
+- System prompt：英语口语教练（英文回复、2-4句、追问、温和纠错、日常用语、匹配水平）
+- 支持可选 `history` 字段，构建完整 messages 发给 DeepSeek
+- `/api/chat` 独立于 `/api/transcribe`，两个端点互不影响
+- 不引入任何新依赖
+
+**测试命令：**
+
+```bash
+# 启动后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 测试简单聊天
+curl -X POST http://localhost:8000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Hello, can you help me practice English?"}'
+
+# 测试带历史的聊天
+curl -X POST http://localhost:8000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Yes, I like traveling.","history":[{"role":"user","content":"Hello"},{"role":"assistant","content":"Hi! What do you like?"}]}'
+```
+
+**测试结果：**
+
+- 简单消息 → AI 回复 "Hi there! I'd love to help you practice..." ✅
+- 带历史 → AI 回复 "That's wonderful! Traveling is a great way..."（关联上下文） ✅
+- AI 回复为英文 ✅
+- `/api/transcribe` 正常运行不受影响 ✅
+- DeepSeek client 启动时创建一次 ✅
+- API Key 从 .env 加载 ✅
+
+**遇到的问题：**
+
+无。
+
+**遗留问题：**
+
+无。
+
+**是否满足验收标准：**
+
+- [x] `POST /api/chat` 接受 `{"message": "..."}` 并返回 `{"reply": "..."}` ✅
+- [x] System prompt 设置为英语口语教练 ✅
+- [x] 支持可选的 `history` 字段传递对话上下文 ✅
+- [x] DeepSeek client 只创建一次（全局复用） ✅
+- [x] .env 加载使用手写解析，不引入 python-dotenv ✅
+- [x] API Key 未配置时启动打印警告但不崩溃 ✅
+- [x] /api/transcribe 功能不受影响 ✅
+- [x] AI 回复为英文 ✅
+
+全部通过。
+
+**下一步建议：**
+
+FG-007：前端接入聊天（用户转录文字自动发给 `/api/chat`，AI 回复显示在对话区）
 
 ---
 
