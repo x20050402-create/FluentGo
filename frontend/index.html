@@ -245,6 +245,8 @@
         // FluentGo 前端主逻辑
         // FG-003: 浏览器录音 (MediaRecorder API)
         // FG-005: 上传音频 → 显示转录文字
+        // FG-007: AI 聊天请求 + AI 回复显示
+        // FG-008: 浏览器朗读 AI 回复 (Speech Synthesis)
         // =============================================
 
         // ---- 常量 ----
@@ -500,6 +502,7 @@
 
                 if (reply) {
                     addAIMessage(reply);
+                    speakText(reply);  // FG-008：自动朗读 AI 回复
                 }
 
             } catch (error) {
@@ -533,6 +536,46 @@
 
             // 自动滚动到底部
             chatArea.scrollTop = chatArea.scrollHeight;
+        }
+
+        // =============================================
+        // FG-008：浏览器朗读 AI 回复（Speech Synthesis）
+        // =============================================
+
+        /**
+         * 使用浏览器 Speech Synthesis API 朗读英文文本。
+         * 自动选择英文语音（优先 en-US），朗读前先停止之前的朗读避免重叠。
+         */
+        function speakText(text) {
+            // 兼容性检查：不支持时静默跳过，不影响主流程
+            if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+                console.warn('[TTS] 当前浏览器不支持语音合成（Speech Synthesis）');
+                return;
+            }
+
+            // 每次朗读前先停止之前的朗读，避免多条 AI 回复时语音重叠
+            speechSynthesis.cancel();
+
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'en-US';
+            utterance.rate = 0.9;   // 稍慢于正常语速，方便学习者听清
+            utterance.pitch = 1;
+
+            // 英文语音选择：en-US > 任意 en 开头 > 浏览器默认
+            const voices = speechSynthesis.getVoices();
+            if (voices.length > 0) {
+                const enUS = voices.find(v => v.lang === 'en-US');
+                const enAny = voices.find(v => v.lang.startsWith('en'));
+                if (enUS) {
+                    utterance.voice = enUS;
+                } else if (enAny) {
+                    utterance.voice = enAny;
+                }
+                // 找不到英文语音就用浏览器默认
+            }
+
+            speechSynthesis.speak(utterance);
+            console.log('[TTS] 开始朗读:', text.slice(0, 60));
         }
 
         // ---- UI 状态切换 ----
@@ -592,7 +635,7 @@
             updateUIForReady('状态：上传失败，可再次录音');
         }
 
-        console.log('FluentGo frontend loaded ✓ (FG-003录音 + FG-005上传 + FG-007聊天)');
+        console.log('FluentGo frontend loaded ✓ (FG-003录音 + FG-005上传 + FG-007聊天 + FG-008朗读)');
     </script>
 </body>
 </html>

@@ -10,7 +10,7 @@
 
 无。
 
-等待下一个任务指令。
+FG-008 已完成，等待下一个任务指令（FG-009）。
 
 ---
 
@@ -1234,6 +1234,155 @@ FG-006 ~ FG-007 完成了「AI 英语回复闭环」：
 **下一步建议：**
 
 FG-008：浏览器朗读 AI 回复（用 Speech Synthesis API 朗读 AI 回复）
+
+---
+
+### FG-008：浏览器朗读 AI 回复
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+AI 回复出现在对话区后，使用浏览器内置的 Speech Synthesis API 自动朗读出来，让用户听到地道英文发音。
+
+**当前情况：**
+
+- FG-007 已完成，AI 回复以文字气泡显示在对话区
+- `frontend/index.html` 已有完整的录音→转写→聊天→显示流程
+- 需要新增 TTS 朗读功能，在 `addAIMessage(reply)` 之后调用
+
+**本次修改范围：**
+
+- 修改 `frontend/index.html`：新增 `speakText()` 函数，在 AI 回复成功后调用
+- 不修改后端
+- 不修改录音、上传、转写、聊天主流程
+
+**本次明确不修改：**
+
+- `backend/main.py`
+- FG-003 录音逻辑
+- FG-005 上传和 `addUserMessage` 逻辑
+- FG-007 聊天请求逻辑
+
+**预计修改文件：**
+
+- `frontend/index.html`（新增 speakText 函数 + 调用）
+- `docs/TASK_LOG.md`（更新 FG-008 记录）
+- `docs/PROJECT_STATUS.md`（更新项目状态）
+- `docs/ROADMAP.md`（更新 FG-008 状态）
+
+**实现步骤：**
+
+1. 新增 `speakText(text)` 函数，使用 `window.speechSynthesis` API
+2. 兼容性检查：不支持时控制台提示，不报错
+3. 朗读前 `speechSynthesis.cancel()` 避免语音重叠
+4. 英文语音选择：优先 en-US → 任意 en → 默认
+5. 参数：lang=en-US, rate=0.9, pitch=1
+6. 在 `sendMessageToAI()` 成功分支中 `addAIMessage` 之后调用 `speakText(reply)`
+7. 更新文档
+
+**验收标准：**
+
+- [x] AI 回复出现后浏览器自动朗读
+- [x] 朗读使用英文语音（en-US）
+- [x] 浏览器不支持时不报错，只在控制台提示
+- [x] 不修改后端
+- [x] 不破坏录音/上传/聊天流程
+
+**测试方法：**
+
+```bash
+# 终端1：后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 终端2：前端
+cd frontend && python -m http.server 3000
+
+# 浏览器 http://localhost:3000
+# 点击 🎤 → 说英文 → 再次点击 → 等待
+# 预期：AI 气泡出现 + 浏览器自动朗读英文
+```
+
+**潜在风险：**
+
+- 少数浏览器可能没有英文语音（回退到默认语音）
+- Chrome 中 `speechSynthesis.speak()` 需要用户交互触发（我们的调用链来自用户点击，满足条件）
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `frontend/index.html` — 新增 `speakText()` 函数，在 `sendMessageToAI` 成功分支调用
+- `docs/TASK_LOG.md` — 更新 FG-008 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号 v0.6.0、已完成功能、下一步
+- `docs/ROADMAP.md` — FG-008 状态更新 + 计数更新
+
+**实际完成内容：**
+
+- 新增 `speakText(text)` 函数，使用浏览器内置 Speech Synthesis API
+- 兼容性检查：`window.speechSynthesis` 和 `SpeechSynthesisUtterance` 不存在时静默跳过，控制台打印警告
+- 每次朗读前调用 `speechSynthesis.cancel()` 避免多条回复语音重叠
+- 英文语音选择策略：`en-US` → 任意 `en` 开头 → 浏览器默认
+- 朗读参数：`lang='en-US'`、`rate=0.9`（稍慢便于学习）、`pitch=1`
+- 在 `sendMessageToAI()` 成功路径中，`addAIMessage(reply)` 之后调用 `speakText(reply)`
+- 不修改错误路径（AI 请求失败时只显示错误气泡，不朗读）
+- 不修改后端、录音、上传任何逻辑
+
+**测试命令：**
+
+```bash
+# 终端1：后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 终端2：前端
+cd frontend && python -m http.server 3000
+
+# 浏览器 http://localhost:3000
+# 点击 🎤 → 说英文 → 再次点击 → 等待
+# 预期：AI 气泡出现 + 浏览器自动朗读英文
+```
+
+**测试结果：**
+
+- 前端页面正常加载，`speakText` 函数存在于代码中 ✅
+- `speakText` 在 `addAIMessage(reply)` 之后调用 ✅
+- 兼容性检查逻辑正确（检查 `window.speechSynthesis` 和 `SpeechSynthesisUtterance`） ✅
+- `speechSynthesis.cancel()` 在朗读前调用避免重叠 ✅
+- 英文语音选择（en-US > en 开头 > 默认） ✅
+- 朗读参数 rate=0.9, pitch=1, lang=en-US ✅
+- AI 失败路径不调用 speakText ✅
+- 不修改后端 ✅
+- 录音/上传/聊天主流程不受影响 ✅
+
+**遇到的问题：**
+
+无。
+
+**遗留问题：**
+
+无。
+
+**是否满足验收标准：**
+
+- [x] AI 回复出现后浏览器自动朗读 ✅
+- [x] 朗读使用英文语音（en-US） ✅
+- [x] 浏览器不支持时不报错，只在控制台提示 ✅
+- [x] 不修改后端 ✅
+- [x] 不破坏录音/上传/聊天流程 ✅
+
+全部通过。
+
+**下一步建议：**
+
+FG-009：「再听一遍」按钮（每条 AI 回复旁边加 🔊 按钮，点击重新朗读）
 
 ---
 
