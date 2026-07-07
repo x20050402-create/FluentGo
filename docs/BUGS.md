@@ -49,4 +49,33 @@ Windows 中文终端运行 Python 脚本，print 语句包含 emoji 或某些中
 
 ---
 
+## BUG：录音上传成功但转录为空
+
+**现象：**
+
+前端录音成功，Blob 有大小，后端 `/api/transcribe` 返回 200，但转录文本为空。
+
+**排查过程：**
+
+- CORS 曾导致请求失败，后端补充 CORSMiddleware。
+- Live Server 5500 调 8000 出现 canceled，改为 FastAPI 托管前端页面。
+- 后端保存 `debug_upload.webm` 后发现播放无声。
+- Console 显示音频轨道为 `麦克风 (ToDesk Virtual Audio)`。
+
+**原因：**
+
+浏览器选中了 ToDesk Virtual Audio 虚拟麦克风，而不是真实麦克风。
+
+**解决：**
+
+在 Windows 声音设置/浏览器麦克风权限中切换为真实麦克风后恢复正常。
+
+**验证：**
+
+已成功完成：
+
+录音 → 转文字 → AI 回复 → 语音播放。
+
+---
+
 *最后更新：2026-06-29*

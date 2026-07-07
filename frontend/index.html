@@ -292,7 +292,7 @@
         // =============================================
 
         // ---- 常量 ----
-        const API_BASE = 'http://localhost:8000';  // 后端地址
+        const API_BASE = 'http://127.0.0.1:8000';  // 后端地址
 
         // ---- DOM 元素 ----
         const micButton = document.getElementById('micButton');
@@ -314,13 +314,19 @@
 
         // ---- 按钮点击：开始 / 停止录音 ----
         micButton.addEventListener('click', () => {
-            // 上传中不允许操作
-            if (isUploading) return;
+            try {
+                console.log('[按钮] 点击麦克风 isUploading:', isUploading, 'isRecording:', isRecording);
 
-            if (isRecording) {
-                stopRecording();
-            } else {
-                startRecording();
+                // 上传中不允许操作
+                if (isUploading) return;
+
+                if (isRecording) {
+                    stopRecording();
+                } else {
+                    startRecording();
+                }
+            } catch (e) {
+                console.error('[按钮] 点击处理异常:', e);
             }
         });
 
@@ -336,6 +342,20 @@
                 // 请求麦克风权限
                 mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
+                // 检查音频轨道是否真的在捕获声音
+                const audioTrack = mediaStream.getAudioTracks()[0];
+                if (audioTrack) {
+                    console.log('[录音] 获取到音频轨道:', audioTrack.label);
+                    console.log('  readyState:', audioTrack.readyState);
+                    console.log('  enabled:', audioTrack.enabled);
+                    console.log('  muted:', audioTrack.muted);
+                    const settings = audioTrack.getSettings();
+                    console.log('  sampleRate:', settings.sampleRate);
+                    console.log('  channelCount:', settings.channelCount);
+                } else {
+                    console.warn('[录音] 未找到音频轨道！');
+                }
+
                 // 创建 MediaRecorder，指定 MIME 类型
                 const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
                     ? 'audio/webm;codecs=opus'
@@ -345,6 +365,7 @@
                 // 收集音频数据片段
                 audioChunks = [];
                 mediaRecorder.ondataavailable = (event) => {
+                    console.log('[录音] dataavailable size:', event.data.size, 'bytes');
                     if (event.data.size > 0) {
                         audioChunks.push(event.data);
                     }
@@ -352,9 +373,10 @@
 
                 // 录音停止时的处理（FG-003 + FG-005）
                 mediaRecorder.onstop = () => {
+                    console.log('[录音] 录音完成');
+                    console.log('  chunks 数量:', audioChunks.length);
                     // 组装 Blob
                     recordedAudioBlob = new Blob(audioChunks, { type: mimeType });
-                    console.log('[录音] 录音完成');
                     console.log('  Blob 大小:', (recordedAudioBlob.size / 1024).toFixed(1), 'KB');
                     console.log('  MIME 类型:', recordedAudioBlob.type);
 
@@ -398,6 +420,8 @@
                 return;
             }
 
+            // 强制刷新缓冲区，确保 timeslice 未到也能收集数据
+            mediaRecorder.requestData();
             mediaRecorder.stop();
             isRecording = false;
             console.log('[FG-003] 停止录音，正在处理音频…');
@@ -469,6 +493,9 @@
 
             } catch (error) {
                 console.error('[上传] 失败:', error);
+                console.error('[上传] 失败对象:', error);
+                console.error('[上传] 失败 message:', error?.message);
+                console.error('[上传] 失败 stack:', error?.stack);
                 updateUIForUploadFailed();
 
                 // 检查是否是网络错误（后端未启动）

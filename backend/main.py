@@ -15,6 +15,7 @@ from typing import List, Literal
 
 import whisper
 from fastapi import FastAPI, File, UploadFile, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
@@ -25,11 +26,11 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
 app = FastAPI(title="FluentGo API", version="0.1.0")
 
-# CORS：允许前端 localhost:3000 访问后端
+# CORS：本地开发阶段，临时开放所有来源
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -141,8 +142,9 @@ class ChatResponse(BaseModel):
 
 @app.get("/")
 def root():
-    """根路由：健康检查。"""
-    return {"status": "ok", "service": "FluentGo API"}
+    """根路由：返回前端页面。"""
+    frontend_index = Path(__file__).parent.parent / "frontend" / "index.html"
+    return FileResponse(frontend_index)
 
 
 @app.post("/api/chat", response_model=ChatResponse)
@@ -263,6 +265,15 @@ async def transcribe_audio(file: UploadFile = File(...)):
 
         if not audio_bytes or len(audio_bytes) == 0:
             raise HTTPException(status_code=400, detail="上传的文件为空，请重新录音后上传。")
+
+        # ---- 调试：保存原始上传音频 ----
+        debug_path = Path(__file__).parent / "debug_upload.webm"
+        with open(debug_path, "wb") as f:
+            f.write(audio_bytes)
+        print(f"[调试] 上传文件名: {file.filename}")
+        print(f"[调试] Content-Type: {file.content_type}")
+        print(f"[调试] 文件大小: {len(audio_bytes)} bytes ({len(audio_bytes)/1024:.1f} KB)")
+        print(f"[调试] 已保存到: {debug_path}")
 
         # 写入临时文件
         tmp_fd, tmp_path = tempfile.mkstemp(suffix=suffix)
