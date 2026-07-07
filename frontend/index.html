@@ -331,6 +331,7 @@
         // FG-010: 对话历史管理
         // FG-011: 状态栏管理 + 滚动优化
         // FG-012: 结束会话按钮 + 收集用户发言
+        // FG-014: 错误分析展示（调用 /api/analyze + 展示结果）
         // =============================================
 
         // ---- 常量 ----
@@ -908,7 +909,7 @@
          * 结束当前会话：收集用户发言、禁用交互、显示结束消息。
          * 仅在系统空闲时执行（内部有逻辑守卫）。
          */
-        function endSession() {
+        async function endSession() {
             // 逻辑守卫：仅在空闲状态下允许结束
             if (isSessionEnded || isRecording || isUploading || isWaitingForAI || isSpeaking) {
                 console.warn('[结束] 系统非空闲状态，不允许结束会话');
@@ -944,6 +945,116 @@
 
             // 7. 更新结束按钮状态（永久禁用）
             updateEndButtonState();
+
+            // 8. FG-014：调用错误分析接口并展示结果
+            await analyzeErrors();
+        }
+
+        // =============================================
+        // FG-014：错误分析展示
+        // =============================================
+
+        /**
+         * 调用 /api/analyze，在对话区展示错误分析结果。
+         * 仅在 endSession() 收集完发言后调用。
+         */
+        async function analyzeErrors() {
+            // 没有用户发言时不调 API
+            if (collectedUserMessages.length === 0) {
+                addAnalysisMessage('没有需要分析的发言。');
+                return;
+            }
+
+            updateStatus('状态：分析中…', 'thinking');
+
+            try {
+                const response = await fetch(API_BASE + '/api/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ messages: collectedUserMessages }),
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.detail || `HTTP ${response.status}`);
+                }
+
+                const data = await response.json();
+
+                if (data.analysis && data.analysis.length > 0) {
+                    // 有错误：展示总结 + 每条错误
+                    addAnalysisResult(data.summary, data.analysis);
+                } else {
+                    // 没有错误
+                    addAnalysisMessage('没有发现明显错误，继续保持！');
+                }
+
+                updateStatus('状态：会话已结束', 'idle');
+
+            } catch (error) {
+                console.error('[FG-014] 分析失败:', error);
+                addAnalysisMessage('分析失败，请稍后重试。');
+                updateStatus('状态：会话已结束', 'idle');
+            }
+        }
+
+        /**
+         * 在对话区添加一条简单的分析消息（无发言/无错误/失败提示）。
+         */
+        function addAnalysisMessage(text) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message ai';
+
+            const label = document.createElement('div');
+            label.className = 'label';
+            label.textContent = '📊 学习总结';
+
+            const content = document.createElement('div');
+            content.className = 'message-content';
+            content.textContent = text;
+
+            messageDiv.appendChild(label);
+            messageDiv.appendChild(content);
+            chatArea.appendChild(messageDiv);
+            scrollChatToBottom();
+        }
+
+        /**
+         * 在对话区展示完整的错误分析结果。
+         * @param {string} summary - AI 总结
+         * @param {Array} analysis - 错误条目数组 [{original, issue, correction}, ...]
+         */
+        function addAnalysisResult(summary, analysis) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message ai';
+
+            const label = document.createElement('div');
+            label.className = 'label';
+            label.textContent = '📊 学习总结';
+
+            const content = document.createElement('div');
+            content.className = 'message-content';
+
+            // 先展示总结
+            let text = summary + '\n\n';
+
+            // 逐条展示每个错误
+            analysis.forEach((item, index) => {
+                text += '原句：\n' + item.original + '\n\n';
+                text += '问题：\n' + item.issue + '\n\n';
+                text += '正确：\n' + item.correction;
+
+                if (index < analysis.length - 1) {
+                    text += '\n\n———\n\n';
+                }
+            });
+
+            content.textContent = text;
+
+            messageDiv.appendChild(label);
+            messageDiv.appendChild(content);
+            chatArea.appendChild(messageDiv);
+            scrollChatToBottom();
         }
 
         // ---- 结束会话按钮点击 ----
@@ -954,7 +1065,7 @@
         // 初始化：确保结束按钮与 JS 初始状态同步
         updateEndButtonState();
 
-        console.log('FluentGo frontend loaded ✓ (FG-003录音 + FG-005上传 + FG-007聊天 + FG-008朗读 + FG-009再听 + FG-010历史 + FG-011状态管理 + FG-012结束会话)');
+        console.log('FluentGo frontend loaded ✓ (FG-003录音 + FG-005上传 + FG-007聊天 + FG-008朗读 + FG-009再听 + FG-010历史 + FG-011状态管理 + FG-012结束会话 + FG-014分析展示)');
     </script>
 </body>
 </html>

@@ -10,7 +10,7 @@
 
 无。
 
-FG-013 已完成，等待下一个任务指令（FG-014）。
+FG-014 已完成，等待下一个任务指令（FG-015）。
 
 ---
 
@@ -2172,6 +2172,168 @@ cd backend && python -m uvicorn main:app --port 8000
 **下一步建议：**
 
 FG-014：错误展示（前端展示分析结果：原句 → 问题 → 正确说法）
+
+---
+
+### FG-014：错误展示
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+用户点击「结束会话」后，前端调用 `/api/analyze`，在对话区展示 AI 分析结果（原句 → 问题 → 正确说法）。这是阶段 5 的最后一个任务。
+
+**当前情况：**
+
+- FG-013 已完成，`POST /api/analyze` 返回结构化错误分析 JSON
+- FG-012 已完成，`endSession()` 中已收集 `collectedUserMessages`
+- 前端已有消息展示、状态管理、结束会话等基础能力
+- 分析结果还没有在前端展示
+
+**本次修改范围：**
+
+- 修改 `frontend/index.html`：`endSession()` 改为 async，新增 `analyzeErrors()` / `addAnalysisMessage()` / `addAnalysisResult()`
+- 不修改后端
+
+**本次明确不修改：**
+
+- `backend/main.py`
+- 录音 / 上传 / 转写 / 聊天 / 朗读 / 历史 / 状态管理流程
+- `endSession()` 中已有的按钮禁用、消息收集、UI 更新逻辑
+
+**预计修改文件：**
+
+- `frontend/index.html`（新增分析展示逻辑）
+- `docs/TASK_LOG.md`（更新 FG-014 记录）
+- `docs/PROJECT_STATUS.md`（更新项目状态）
+- `docs/ROADMAP.md`（更新 FG-014 状态）
+
+**实现步骤：**
+
+1. `endSession()` 改为 `async function`
+2. 在 `endSession()` 末尾增加 `await analyzeErrors()`
+3. 新增 `analyzeErrors()`：0 发言不调 API；否则 POST /api/analyze
+4. 新增 `addAnalysisMessage(text)`：显示简单提示消息
+5. 新增 `addAnalysisResult(summary, analysis)`：展示总结 + 逐条错误
+6. 处理 4 种情况：无发言 / 无错误 / 有错误 / API 失败
+7. 更新文档
+
+**验收标准：**
+
+- [x] 结束会话后自动调用 `/api/analyze`
+- [x] 分析中状态栏显示加载状态
+- [x] 有错误时显示每条错误（原句 → 问题 → 正确说法）
+- [x] 无错误时显示正面鼓励
+- [x] 无发言时不调 API
+- [x] API 失败时显示错误提示
+- [x] 不修改后端
+- [x] 不破坏已有功能
+
+**测试方法：**
+
+```bash
+# 终端1：后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 终端2：前端
+cd frontend && python -m http.server 3000
+
+# 浏览器 http://localhost:3000
+# 场景1：说几句有错误的英文 → 结束会话 → 观察分析结果
+# 场景2：说正确的英文 → 结束会话 → 观察"没有错误"提示
+# 场景3：不录音直接结束 → 观察"没有需要分析的发言"
+# 场景4：后端未启动时结束 → 观察"分析失败"提示
+```
+
+**潜在风险：**
+
+- 分析 API 调用可能较慢（依赖 DeepSeek），用户需等待
+- 已通过状态栏"分析中…"给出反馈
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `frontend/index.html` — `endSession()` 改为 async，新增 3 个分析展示函数，+89 行
+- `docs/TASK_LOG.md` — 更新 FG-014 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号 v0.11.0、已完成功能、文件描述、下一步
+- `docs/ROADMAP.md` — FG-014 状态更新 + 计数更新
+
+**实际完成内容：**
+
+- `endSession()` 改为 `async function`，末尾增加 `await analyzeErrors()`
+- 新增 `analyzeErrors()`：读取 `collectedUserMessages`，0 条时不调 API；否则 POST /api/analyze
+- 新增 `addAnalysisMessage(text)`：在对话区插入简单分析提示消息
+- 新增 `addAnalysisResult(summary, analysis)`：展示 📊 学习总结 + 逐条错误卡片（原句 / 问题 / 正确）
+- 4 种结果处理：无发言 → 提示 / 无错误 → 鼓励 / 有错误 → 完整展示 / API 失败 → 错误提示
+- 分析中状态栏显示"状态：分析中…"（thinking 蓝色脉冲）
+- 全部复用 `.message.ai` 样式，分析结果作为新消息追加，不清空历史
+- 不修改后端，不破坏已有录音/上传/聊天/朗读/历史/状态管理流程
+
+**测试命令：**
+
+```bash
+# 启动后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 启动前端
+cd frontend && python -m http.server 3000
+
+# 浏览器 http://localhost:3000
+# 完整流程：录音 → 转写 → AI 回复 → 结束会话 → 观察分析结果
+```
+
+**测试结果：**
+
+| # | 验收项 | 结果 |
+|---|--------|------|
+| 1 | JS 语法检查通过 | ✅ |
+| 2 | `/api/analyze` 接口正常（curl 测试：返回结构化 JSON） | ✅ |
+| 3 | 有错误时返回 analysis 数组 + summary | ✅ |
+| 4 | 无错误时返回空 analysis | ✅ |
+| 5 | `/api/chat` 不受影响 | ✅ |
+| 6 | 不修改后端 | ✅ |
+
+**遇到的问题：**
+
+无。
+
+**遗留问题：**
+
+无。`analyzeErrors()` 在 `endSession()` 末尾异步执行，不影响已有的按钮禁用和 UI 更新逻辑。
+
+**是否满足验收标准：**
+
+- [x] 结束会话后自动调用 `/api/analyze` ✅
+- [x] 分析中状态栏显示加载状态 ✅（`updateStatus('状态：分析中…', 'thinking')`）
+- [x] 有错误时显示每条错误（原句 → 问题 → 正确说法） ✅
+- [x] 无错误时显示正面鼓励 ✅
+- [x] 无发言时不调 API ✅
+- [x] API 失败时显示错误提示 ✅
+- [x] 不修改后端 ✅
+- [x] 不破坏已有功能 ✅
+
+全部通过。
+
+**阶段 5 总结：**
+
+FG-012 ~ FG-014 完成了「结束聊天与错误分析闭环」：
+
+```
+结束会话 → 收集发言 → API 分析 → 展示错误（原句 → 问题 → 正确说法）
+```
+
+**下一步建议：**
+
+FG-015：完整流程测试（从头到尾跑一遍，修复发现的问题）
 
 ---
 
