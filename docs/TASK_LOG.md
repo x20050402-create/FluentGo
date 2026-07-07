@@ -10,7 +10,7 @@
 
 无。
 
-FG-012 已完成，等待下一个任务指令（FG-013）。
+FG-013 已完成，等待下一个任务指令（FG-014）。
 
 ---
 
@@ -1981,6 +1981,197 @@ cd frontend && python -m http.server 3000
 **下一步建议：**
 
 FG-013：错误分析接口（后端 `/api/analyze` 接口，分析用户语法/用词错误）
+
+---
+
+### FG-013：Error Analysis API
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+创建 `POST /api/analyze` 接口，接收用户的所有发言，调用 DeepSeek API 逐条分析英语语法和用词错误，返回结构化 JSON。
+
+**当前情况：**
+
+- FG-012 已完成，前端已收集 `collectedUserMessages`（`string[]`）
+- 后端已有 `/api/transcribe` 和 `/api/chat` 两个端点
+- DeepSeek client 全局复用，环境变量已配置
+- 无错误分析能力
+
+**本次修改范围：**
+
+- 修改 `backend/main.py`：新增 Pydantic 模型 + `POST /api/analyze` 端点
+- 不修改 `frontend/index.html`（展示留给 FG-014）
+
+**本次明确不修改：**
+
+- `frontend/index.html`
+- `/api/transcribe` 和 `/api/chat` 端点
+- `.env` / `.gitignore`
+
+**预计修改文件：**
+
+- `backend/main.py`（新增 AnalyzeRequest、ErrorItem、AnalyzeResponse 模型 + `POST /api/analyze` + `_extract_json` 辅助函数）
+- `docs/TASK_LOG.md`
+- `docs/PROJECT_STATUS.md`
+- `docs/ROADMAP.md`
+
+**实现步骤：**
+
+1. 新增 `AnalyzeRequest`（含 `clean_messages` 校验器：strip + 过滤空字符串 + 单条 ≤2000 字符 + 总数 ≤50）
+2. 新增 `ErrorItem`（original/issue/correction 均为非空字符串）
+3. 新增 `AnalyzeResponse`（analysis 数组 + summary 字符串）
+4. 新增 `_extract_json(text)` 三级 JSON 提取辅助函数
+5. 新增 `POST /api/analyze` 端点（7 步安全校验链）
+6. 构建分析专用 System Prompt（区别于 `/api/chat` 的对话 Prompt）
+7. `response_format={"type":"json_object"}` 优先，不支持时自动回退
+8. curl 测试 8 个场景 + 代码验收
+
+**验收标准：**
+
+- [x] `POST /api/analyze` 接受 `{"messages": [...]}` 并返回结构化 JSON
+- [x] 返回格式包含 `analysis` 数组和 `summary` 字符串
+- [x] `analysis` 中每条包含 `original`、`issue`、`correction` 三个字段
+- [x] 正确的英文句子不出现在 `analysis` 中
+- [x] `issue` 和 `summary` 使用中文
+- [x] `messages` 为空数组时返回空 analysis + 提示，不调用 DeepSeek
+- [x] `messages` 超过 50 条时返回 422
+- [x] 单条消息超过 2000 字符时返回 422
+- [x] 空字符串被自动过滤
+- [x] `original` 必须来自请求的 messages，防止模型幻觉
+- [x] 非 JSON 返回 → 502（不降级）
+- [x] `response_format` 不支持时自动回退
+- [x] `/api/transcribe` 和 `/api/chat` 不受影响
+- [x] 不修改 `frontend/index.html`
+
+**测试方法：**
+
+```bash
+# 启动后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 场景1：有错误的发言
+curl -s -X POST http://localhost:8000/api/analyze \
+  -H "Content-Type: application/json" \
+  -d '{"messages":["I go to school yesterday","He dont like apples"]}'
+
+# 场景2：全部正确的发言
+curl -s -X POST http://localhost:8000/api/analyze \
+  -H "Content-Type: application/json" \
+  -d '{"messages":["I like reading books","She is a good teacher"]}'
+
+# 场景3：空数组
+curl -s -X POST http://localhost:8000/api/analyze \
+  -H "Content-Type: application/json" \
+  -d '{"messages":[]}'
+
+# 场景4：包含空字符串
+curl -s -X POST http://localhost:8000/api/analyze \
+  -H "Content-Type: application/json" \
+  -d '{"messages":["   ","I go to school yesterday","  "]}'
+
+# 场景5：缺少 messages
+curl -s -X POST http://localhost:8000/api/analyze \
+  -H "Content-Type: application/json" \
+  -d '{}'
+
+# 场景6：超过 50 条
+# (51 条消息 → 422)
+
+# 场景7：单条超过 2000 字符
+# (2001 字符 → 422)
+```
+
+**潜在风险：**
+
+- DeepSeek 可能不严格遵循 JSON 格式要求（已通过 `response_format` + 三级 JSON 提取 + 502 降级处理）
+- 大量发言可能消耗较多 token（已限制最多 50 条，每条 ≤2000 字符）
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `backend/main.py` — +229 行新增：3 个 Pydantic 模型、`_extract_json()` 辅助函数、`POST /api/analyze` 端点
+- `docs/TASK_LOG.md` — 更新 FG-013 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号、已完成功能、下一步
+- `docs/ROADMAP.md` — FG-013 状态更新 + 计数更新
+
+**实际完成内容：**
+
+- 新增 `POST /api/analyze` 接口
+- 新增 `AnalyzeRequest`（含 `clean_messages` 校验器：自动 strip + 过滤空字符串 + 单条 ≤2000 字符 + 总数 ≤50）
+- 新增 `ErrorItem` 模型（original/issue/correction 均为非空字符串）
+- 新增 `AnalyzeResponse` 模型（analysis 数组 + summary 字符串）
+- 新增 `_extract_json(text)` 辅助函数：三级 JSON 提取（直接解析 → markdown 代码块 → 正则 `{...}` 匹配）
+- 7 层安全校验链：max_length=50 → strip+filter → len≤2000 → chat_client 可用性 → JSON 解析 → Pydantic 结构校验 → original 来源校验
+- 分析专用 System Prompt：英文语法导师角色，issue/summary 要求中文输出
+- `response_format={"type":"json_object"}` 优先；模型不支持时捕获 400 错误并自动回退
+- JSON 解析失败 / 结构不匹配 / original 幻觉 → 均返回 502（不降级为 raw text）
+- 不修改 `frontend/index.html`、不修改 `/api/transcribe` 和 `/api/chat`
+
+**测试命令：**
+
+```bash
+# 启动后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 8 个场景 curl 测试（详见任务前记录）
+```
+
+**测试结果（真机验收）：**
+
+| # | 验收项 | 结果 |
+|---|--------|------|
+| 1 | AST syntax check | ✅ |
+| 2 | 请求参数校验测试（422） | ✅ |
+| 3 | 空消息测试（200 + 无需分析） | ✅ |
+| 4 | 有错误的多条发言（200 + 结构化 JSON） | ✅ |
+| 5 | 全部正确的发言（200 + 空 analysis） | ✅ |
+| 6 | DeepSeek 真实 API 调用测试 | ✅ |
+| 7 | `/api/chat` 不受影响 | ✅ |
+| 8 | 不修改前端 | ✅ |
+
+全部通过。
+
+**遇到的问题：**
+
+无。
+
+**遗留问题：**
+
+无。
+
+**是否满足验收标准：**
+
+- [x] `POST /api/analyze` 接受 messages 并返回结构化 JSON ✅
+- [x] analysis/summary 格式正确 ✅
+- [x] ErrorItem 三个字段均为非空 ✅
+- [x] 正确句子不输出 ✅
+- [x] issue/summary 中文 ✅
+- [x] 空数组正确处理 ✅
+- [x] 超 50 条 → 422 ✅
+- [x] 超 2000 字符 → 422 ✅
+- [x] 空字符串过滤 ✅
+- [x] original 来源校验 ✅
+- [x] JSON 异常 → 502 ✅
+- [x] response_format 回退机制 ✅
+- [x] 已有端点不受影响 ✅
+- [x] 不修改前端 ✅
+
+全部通过。
+
+**下一步建议：**
+
+FG-014：错误展示（前端展示分析结果：原句 → 问题 → 正确说法）
 
 ---
 

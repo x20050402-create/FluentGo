@@ -8,7 +8,9 @@ FluentGo 后端 API 服务。
     python -m uvicorn main:app --reload --port 8000
 """
 
+import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import List, Literal
@@ -17,7 +19,7 @@ import whisper
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, ValidationError
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
 # =============================================
@@ -136,6 +138,85 @@ class ChatResponse(BaseModel):
 
 
 # =============================================
+# FG-013：错误分析相关模型
+# =============================================
+
+
+class AnalyzeRequest(BaseModel):
+    """错误分析请求体"""
+    messages: list[str] = Field(max_length=50)  # 最多 50 条用户发言
+
+    @field_validator("messages")
+    @classmethod
+    def clean_messages(cls, value):
+        """去除首尾空白，过滤空字符串，校验单条长度。"""
+        cleaned = [msg.strip() for msg in value]
+        cleaned = [msg for msg in cleaned if msg]
+        for i, msg in enumerate(cleaned):
+            if len(msg) > 2000:
+                raise ValueError(
+                    f"第 {i+1} 条消息超过 2000 字符限制（当前 {len(msg)} 字符）"
+                )
+        return cleaned
+
+
+class ErrorItem(BaseModel):
+    """单条错误分析结果"""
+    original: str = Field(min_length=1)       # 用户原句（必须来自请求 messages）
+    issue: str = Field(min_length=1)           # 问题说明（中文）
+    correction: str = Field(min_length=1)      # 正确说法
+
+
+class AnalyzeResponse(BaseModel):
+    """错误分析响应体"""
+    analysis: list[ErrorItem]                  # 错误列表（无错误时为空）
+    summary: str = Field(min_length=1)         # 整体评价（中文）
+
+
+# =============================================
+# FG-013：JSON 提取辅助函数
+# =============================================
+
+
+def _extract_json(text: str) -> dict | None:
+    """
+    尝试从 AI 回复中提取 JSON 对象。
+
+    依次尝试：
+    1. 直接解析
+    2. 从 markdown 代码块中提取（```json ... ```）
+    3. 从文本中匹配首个 { ... } 结构
+
+    返回 None 表示无法提取。
+    """
+    text = text.strip()
+
+    # 1. 直接解析
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    # 2. 尝试 markdown 代码块
+    match = re.search(r'```(?:json)?\s*([\s\S]*?)```', text)
+    if match:
+        try:
+            return json.loads(match.group(1).strip())
+        except json.JSONDecodeError:
+            pass
+
+    # 3. 尝试匹配首个 { ... } JSON 对象
+    match = re.search(r'\{[\s\S]*\}', text)
+    if match:
+        try:
+            return json.loads(match.group(0))
+        except json.JSONDecodeError:
+            pass
+
+    return None
+
+
+# =============================================
 # API 路由
 # =============================================
 
@@ -231,6 +312,153 @@ def chat(request: ChatRequest):
             status_code=500,
             detail=f"AI 服务暂时不可用: {str(e)}"
         )
+
+
+@app.post("/api/analyze", response_model=AnalyzeResponse)
+def analyze(request: AnalyzeRequest):
+    """
+    错误分析接口（FG-013）。
+
+    接收用户的所有发言，调用 DeepSeek API 逐条分析语法和用词错误。
+
+    参数：
+        messages: 用户发言列表（最多 50 条，每条最多 2000 字符）
+
+    返回：
+        {"analysis": [{"original":"...","issue":"...","correction":"..."}], "summary":"..."}
+
+    错误：
+        422: messages 超过 50 条 / 单条超过 2000 字符
+        502: AI 返回格式异常
+        503: AI 服务未配置 / 无法连接
+        500: 其他异常
+    """
+    # ---- 1. 空消息检查（过滤后为空时直接返回） ----
+    if not request.messages:
+        return AnalyzeResponse(
+            analysis=[],
+            summary="本次会话没有记录到用户发言，无需分析。"
+        )
+
+    # ---- 2. 检查 AI 服务可用性 ----
+    if chat_client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="AI 分析服务未配置。请在 backend/.env 中设置 DEEPSEEK_API_KEY。"
+        )
+
+    # ---- 3. 构建 Prompt ----
+    messages_text = "\n".join(
+        f"{i+1}. {msg}" for i, msg in enumerate(request.messages)
+    )
+
+    system_prompt = (
+        "You are an English language tutor. A Chinese-speaking student has just finished "
+        "an English conversation practice session. Below are all the sentences they spoke (in order).\n\n"
+        "Your task:\n"
+        "1. Analyze each sentence for grammar mistakes and word choice issues.\n"
+        "2. Only flag sentences that actually have problems — skip sentences that are correct.\n"
+        "3. For each problem, explain the issue in Chinese (the student speaks Chinese).\n"
+        "4. Provide the corrected English version.\n\n"
+        "Return ONLY a valid JSON object (no other text) with this structure:\n"
+        '{"analysis": [{"original": "...", "issue": "...", "correction": "..."}], "summary": "..."}\n\n'
+        "Rules:\n"
+        "- If a sentence is already correct, do NOT include it in the analysis array.\n"
+        "- If all sentences are correct, return an empty analysis array and a positive summary.\n"
+        "- 'issue' must be in Chinese. 'summary' must be in Chinese.\n"
+        "- The 'original' field must be an EXACT copy of one of the student's sentences — do NOT modify or rephrase it.\n"
+        "- Only return the JSON object, no markdown code blocks, no extra text."
+    )
+
+    user_prompt = f"Here are the student's sentences:\n\n{messages_text}"
+
+    print(f"[分析] 收到 {len(request.messages)} 条用户发言")
+
+    # ---- 4. 调用 DeepSeek API ----
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    try:
+        # 尝试使用 json_object 格式约束
+        try:
+            response = chat_client.chat.completions.create(
+                model=DEEPSEEK_MODEL,
+                messages=messages,
+                response_format={"type": "json_object"},
+                max_tokens=2000,
+                temperature=0.3,
+            )
+        except APIStatusError as e:
+            # 如果模型不支持 response_format 参数，回退到无格式模式
+            if e.status_code == 400 and "response_format" in str(e).lower():
+                print("[分析] response_format 不被当前模型支持，回退到无格式模式")
+                response = chat_client.chat.completions.create(
+                    model=DEEPSEEK_MODEL,
+                    messages=messages,
+                    max_tokens=2000,
+                    temperature=0.3,
+                )
+            else:
+                raise
+
+        reply = response.choices[0].message.content
+        print(f"[分析] AI 原始回复前 200 字符: {reply[:200]}...")
+
+    except (APIConnectionError, APITimeoutError) as e:
+        print(f"[分析] 无法连接 DeepSeek API: {e}")
+        raise HTTPException(
+            status_code=503,
+            detail="无法连接 AI 分析服务。请检查网络连接。"
+        )
+    except APIStatusError as e:
+        print(f"[分析] DeepSeek API 返回错误: HTTP {e.status_code}")
+        raise HTTPException(
+            status_code=502,
+            detail=f"AI 分析服务返回错误（HTTP {e.status_code}）。请稍后重试。"
+        )
+    except Exception as e:
+        print(f"[分析] AI 分析调用失败: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"AI 分析服务暂时不可用: {str(e)}"
+        )
+
+    # ---- 5. 解析 JSON ----
+    data = _extract_json(reply)
+    if data is None:
+        print(f"[分析] AI 返回无法解析的 JSON: {reply[:300]}...")
+        raise HTTPException(
+            status_code=502,
+            detail="AI 分析结果格式异常，请稍后重试"
+        )
+
+    # ---- 6. 校验数据结构 ----
+    try:
+        result = AnalyzeResponse(**data)
+    except ValidationError as e:
+        print(f"[分析] AI 返回结构与 AnalyzeResponse 不匹配: {e}")
+        print(f"[分析] 已解析的 data: {json.dumps(data, ensure_ascii=False)[:500]}")
+        raise HTTPException(
+            status_code=502,
+            detail="AI 分析结果格式异常，请稍后重试"
+        )
+
+    # ---- 7. 校验 original 来自本次请求的真实消息 ----
+    request_originals = set(request.messages)
+    for item in result.analysis:
+        if item.original not in request_originals:
+            print(f"[分析] 模型生成了未在请求中的原句: '{item.original}'")
+            print(f"[分析] 请求中的消息: {request.messages}")
+            raise HTTPException(
+                status_code=502,
+                detail="AI 分析结果格式异常，请稍后重试"
+            )
+
+    print(f"[分析] 完成: 共分析 {len(request.messages)} 条发言，发现 {len(result.analysis)} 处需改进")
+
+    return result
 
 
 @app.post("/api/transcribe")
