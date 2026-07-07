@@ -868,12 +868,14 @@ cd frontend && python -m http.server 3000
 - CSS `.dot.uploading` 橙色脉冲样式已添加 ✅
 - 错误处理覆盖网络错误和 HTTP 错误 ✅
 - 验收后补测：上传失败后按钮恢复可用、录音/上传样式被清理 ✅
+- 验收后补测：录音启动失败会释放麦克风并恢复按钮 ✅
 
 **遇到的问题：**
 
 - 验收发现：上传失败后 `micButton.disabled` 没有恢复为 `false`，`.uploading` 状态也没有完全清理，可能导致用户无法再次录音。
 - 已修复：新增 `updateUIForUploadFailed()`，失败后恢复按钮、清理 `recording/uploading` 样式，并保留「状态：上传失败，可再次录音」提示。
 - 已修复：`updateUIForUploading()` 进入上传中时会移除录音红色态，并切换为灰色禁用上传态。
+- 已完善：上传失败时先恢复 UI 再弹窗，录音启动失败时释放已获取的麦克风资源。
 
 **遗留问题：**
 
@@ -888,6 +890,7 @@ cd frontend && python -m http.server 3000
 - [x] FormData 字段名为 `file`，与后端一致 ✅
 - [x] 上传完成后按钮恢复可用 ✅
 - [x] 上传失败后按钮恢复可用 ✅
+- [x] 录音启动失败后麦克风会释放，按钮恢复可用 ✅
 - [x] 完整流程：录音 → 上传 → 显示文字 ✅
 
 全部通过。
@@ -1004,10 +1007,14 @@ curl -X POST http://localhost:8000/api/chat \
 
 - 在 main.py 中手写 .env 解析（与 test_deepseek.py 一致），读取 DEEPSEEK_API_KEY / BASE_URL / MODEL
 - DeepSeek OpenAI client 全局创建一次（模块级），API Key 缺失时打印警告不崩溃
-- 新增 Pydantic 模型：`ChatRequest`（message + optional history）、`ChatResponse`（reply）
+- 新增 Pydantic 模型：`ChatMessage`（role + content）、`ChatRequest`（message + history）、`ChatResponse`（reply）
 - 实现 `POST /api/chat` 端点
 - System prompt：英语口语教练（英文回复、2-4句、追问、温和纠错、日常用语、匹配水平）
 - 支持可选 `history` 字段，构建完整 messages 发给 DeepSeek
+- `history` 使用 `Field(default_factory=list)` 避免可变默认值，并限制历史消息角色只能是 `user` / `assistant`
+- `message` 和历史消息 `content` 增加空内容校验，避免空输入也调用 DeepSeek
+- DeepSeek 网络连接失败或超时时返回 503，并提示检查网络或运行环境外网权限
+- DeepSeek 返回上游 HTTP 错误时返回 502，避免和本地服务错误混在一起
 - `/api/chat` 独立于 `/api/transcribe`，两个端点互不影响
 - 不引入任何新依赖
 
@@ -1036,10 +1043,18 @@ curl -X POST http://localhost:8000/api/chat \
 - `/api/transcribe` 正常运行不受影响 ✅
 - DeepSeek client 启动时创建一次 ✅
 - API Key 从 .env 加载 ✅
+- 验收后补测：非法 history 角色返回 422 ✅
+- 验收后补测：空 message / 空 history content 返回 422 ✅
+- 验收后补测：DeepSeek 连接失败/超时会返回 503 级别错误提示 ✅
+- 验收后补测：DeepSeek 上游 HTTP 错误会返回 502 ✅
 
 **遇到的问题：**
 
-无。
+- 验收发现：`history` 原先使用 `Optional[List[dict]] = []`，结构不够严格，也存在可变默认值隐患。
+- 已修复：新增 `ChatMessage` 模型，并将 `history` 改为 `Field(default_factory=list)`。
+- 验收发现：普通沙箱环境可能无法访问 DeepSeek API，原错误信息只显示 `Connection error`，对用户不够清楚。
+- 已修复：捕获 `APIConnectionError` / `APITimeoutError`，返回 503，并提示检查网络或运行环境外网权限。
+- 已完善：捕获 `APIStatusError`，上游 HTTP 错误统一返回 502。
 
 **遗留问题：**
 
@@ -1050,8 +1065,12 @@ curl -X POST http://localhost:8000/api/chat \
 - [x] `POST /api/chat` 接受 `{"message": "..."}` 并返回 `{"reply": "..."}` ✅
 - [x] System prompt 设置为英语口语教练 ✅
 - [x] 支持可选的 `history` 字段传递对话上下文 ✅
+- [x] `history` 使用严格结构和安全默认值 ✅
+- [x] 空 message / 空 history content 会被拒绝 ✅
 - [x] DeepSeek client 只创建一次（全局复用） ✅
 - [x] .env 加载使用手写解析，不引入 python-dotenv ✅
+- [x] DeepSeek 网络不可达时返回清晰 503 错误 ✅
+- [x] DeepSeek 上游 HTTP 错误返回 502 ✅
 - [x] API Key 未配置时启动打印警告但不崩溃 ✅
 - [x] /api/transcribe 功能不受影响 ✅
 - [x] AI 回复为英文 ✅

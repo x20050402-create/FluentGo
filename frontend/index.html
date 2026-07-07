@@ -180,6 +180,17 @@
             transform: scale(0.96);
         }
 
+        .mic-button.uploading {
+            background: #9aa4b2;
+            box-shadow: none;
+            cursor: not-allowed;
+        }
+
+        .mic-button.uploading:hover {
+            transform: none;
+            box-shadow: none;
+        }
+
         .status-bar .dot.recording {
             background: #e53935;
             animation: pulse 1.5s ease-in-out infinite;
@@ -319,6 +330,9 @@
 
             } catch (error) {
                 console.error('[FG-003] 录音启动失败:', error);
+                isRecording = false;
+                releaseMicrophone();
+                updateUIForReady('状态：录音启动失败，可再次尝试');
 
                 if (error.name === 'NotAllowedError') {
                     alert('无法访问麦克风。\n\n请在浏览器设置中允许本网站使用麦克风，然后刷新页面重试。');
@@ -407,6 +421,7 @@
 
             } catch (error) {
                 console.error('[上传] 失败:', error);
+                updateUIForUploadFailed();
 
                 // 检查是否是网络错误（后端未启动）
                 if (error.message === 'Failed to fetch' || error.name === 'TypeError') {
@@ -414,14 +429,6 @@
                 } else {
                     alert('上传失败：' + error.message);
                 }
-
-                statusBar.childNodes[statusBar.childNodes.length - 1].textContent = '状态：上传失败，可再次录音';
-                statusDot.classList.remove('recording');
-                micButton.classList.remove('recording');
-                micIcon.textContent = '🎤';
-                micText.textContent = '点击开始说话';
-                hintText.textContent = '点击麦克风开始练习英语口语';
-                isUploading = false;
             }
         }
 
@@ -454,6 +461,10 @@
             micButton.disabled = true;
             micButton.style.opacity = '0.6';
             micButton.style.cursor = 'not-allowed';
+            micButton.classList.remove('recording');
+            micButton.classList.add('uploading');
+            micIcon.textContent = '⌛';
+            micText.textContent = '上传中…';
 
             statusDot.classList.remove('recording');
             statusDot.classList.add('uploading');
@@ -474,11 +485,17 @@
 
         /** 恢复到"就绪"状态 */
         function updateUIForIdle() {
+            updateUIForReady('状态：录音完成，可再次录音');
+        }
+
+        /** 恢复按钮和状态点，可指定状态栏文字 */
+        function updateUIForReady(statusText) {
             isUploading = false;
             micButton.disabled = false;
             micButton.style.opacity = '';
             micButton.style.cursor = '';
             micButton.classList.remove('recording');
+            micButton.classList.remove('uploading');
 
             micIcon.textContent = '🎤';
             micText.textContent = '点击开始说话';
@@ -486,7 +503,12 @@
 
             statusDot.classList.remove('recording');
             statusDot.classList.remove('uploading');
-            statusBar.childNodes[statusBar.childNodes.length - 1].textContent = '状态：录音完成，可再次录音';
+            statusBar.childNodes[statusBar.childNodes.length - 1].textContent = statusText;
+        }
+
+        /** 上传失败后恢复按钮，并保留失败状态提示 */
+        function updateUIForUploadFailed() {
+            updateUIForReady('状态：上传失败，可再次录音');
         }
 
         console.log('FluentGo frontend loaded ✓ (FG-003 录音 + FG-005 上传)');

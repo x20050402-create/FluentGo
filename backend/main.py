@@ -11,13 +11,13 @@ FluentGo 后端 API 服务。
 import os
 import tempfile
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal
 
 import whisper
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from openai import OpenAI
+from pydantic import BaseModel, Field, field_validator
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
 # =============================================
 # FastAPI 应用初始化
@@ -69,7 +69,7 @@ DEEPSEEK_MODEL = _env.get("DEEPSEEK_MODEL", "deepseek-chat")
 chat_client = None  # 如果 API Key 未配置，保持 None
 
 if DEEPSEEK_API_KEY and DEEPSEEK_API_KEY not in {"your_api_key_here", "sk-your-key-here"}:
-    chat_client = OpenAI(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_BASE_URL)
+    chat_client = OpenAI(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_BASE_URL, timeout=30.0)
     print(f"[启动] DeepSeek chat client 已创建 (model: {DEEPSEEK_MODEL})")
 else:
     print("[警告] DEEPSEEK_API_KEY 未配置，/api/chat 将不可用")
@@ -101,10 +101,32 @@ def load_whisper_model():
 # =============================================
 
 
+class ChatMessage(BaseModel):
+    """对话历史中的单条消息。"""
+    role: Literal["user", "assistant"]   # 只允许用户和 AI 两种角色
+    content: str = Field(min_length=1)   # 消息内容不能为空
+
+    @field_validator("content")
+    @classmethod
+    def content_must_not_be_blank(cls, value):
+        """拒绝只有空格的历史消息。"""
+        if not value.strip():
+            raise ValueError("history content 不能为空")
+        return value.strip()
+
+
 class ChatRequest(BaseModel):
     """聊天请求体"""
-    message: str                          # 当前用户消息
-    history: Optional[List[dict]] = []    # 对话历史 [{role, content}, ...]
+    message: str = Field(min_length=1)    # 当前用户消息不能为空
+    history: List[ChatMessage] = Field(default_factory=list)  # 对话历史
+
+    @field_validator("message")
+    @classmethod
+    def message_must_not_be_blank(cls, value):
+        """拒绝只有空格的用户消息。"""
+        if not value.strip():
+            raise ValueError("message 不能为空")
+        return value.strip()
 
 
 class ChatResponse(BaseModel):
@@ -165,7 +187,7 @@ def chat(request: ChatRequest):
 
     # 添加对话历史（如果有）
     for entry in request.history:
-        messages.append(entry)
+        messages.append(entry.model_dump())
 
     # 添加当前用户消息
     messages.append({"role": "user", "content": request.message})
@@ -186,6 +208,20 @@ def chat(request: ChatRequest):
         print(f"[聊天] AI 回复: {reply[:80]}...")
 
         return ChatResponse(reply=reply)
+
+    except (APIConnectionError, APITimeoutError) as e:
+        print(f"[聊天] 无法连接 DeepSeek API: {e}")
+        raise HTTPException(
+            status_code=503,
+            detail="无法连接 DeepSeek API。请检查网络连接，或确认当前运行环境允许访问外网。"
+        )
+
+    except APIStatusError as e:
+        print(f"[聊天] DeepSeek API 返回错误: HTTP {e.status_code}")
+        raise HTTPException(
+            status_code=502,
+            detail=f"DeepSeek API 返回错误（HTTP {e.status_code}）。请稍后重试。"
+        )
 
     except Exception as e:
         print(f"[聊天] DeepSeek API 调用失败: {e}")
