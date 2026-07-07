@@ -187,6 +187,33 @@
             font-weight: 600;
         }
 
+        .end-session-btn {
+            padding: 8px 20px;
+            border: 1.5px solid #d0d5dd;
+            border-radius: 20px;
+            background: #fff;
+            color: #888;
+            font-size: 13px;
+            cursor: pointer;
+            transition: border-color 0.2s, color 0.2s;
+        }
+
+        .end-session-btn:hover {
+            border-color: #e53935;
+            color: #e53935;
+        }
+
+        .end-session-btn:active {
+            background: #fef2f2;
+        }
+
+        .end-session-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            border-color: #d0d5dd;
+            color: #888;
+        }
+
         .hint {
             font-size: 13px;
             color: #8e9aaf;
@@ -282,6 +309,7 @@
                 <span class="icon">🎤</span>
                 <span class="text">点击开始说话</span>
             </button>
+            <button class="end-session-btn" id="endSessionBtn">结束会话</button>
             <p class="hint">点击麦克风开始练习英语口语</p>
         </div>
 
@@ -301,6 +329,8 @@
         // FG-008: 浏览器朗读 AI 回复 (Speech Synthesis)
         // FG-009: AI 回复再听一遍按钮
         // FG-010: 对话历史管理
+        // FG-011: 状态栏管理 + 滚动优化
+        // FG-012: 结束会话按钮 + 收集用户发言
         // =============================================
 
         // ---- 常量 ----
@@ -313,6 +343,7 @@
         const chatArea = document.getElementById('chatArea');
         const statusDot = document.getElementById('statusDot');
         const statusText = document.getElementById('statusText');
+        const endSessionBtn = document.getElementById('endSessionBtn');
         const hintText = document.querySelector('.hint');
 
         // ---- 状态变量 ----
@@ -326,11 +357,16 @@
         let isSpeaking = false;       // AI 语音朗读中，防止把朗读声录进去
         let currentUtterance = null;  // 当前朗读实例，用于避免重播时状态误恢复
         let conversationHistory = []; // FG-010：对话历史 [{role, content}, ...]
+        let isSessionEnded = false;         // FG-012：会话是否已结束
+        let collectedUserMessages = [];     // FG-012：收集的用户发言（供 FG-013 使用）
 
         // ---- 按钮点击：开始 / 停止录音 ----
         micButton.addEventListener('click', () => {
             try {
-                console.log('[按钮] 点击麦克风 isUploading:', isUploading, 'isWaitingForAI:', isWaitingForAI, 'isRecording:', isRecording);
+                console.log('[按钮] 点击麦克风 isUploading:', isUploading, 'isWaitingForAI:', isWaitingForAI, 'isRecording:', isRecording, 'isSessionEnded:', isSessionEnded);
+
+                // 会话已结束，不允许任何操作
+                if (isSessionEnded) return;
 
                 // 上传中或等待 AI 回复中不允许操作
                 if (isUploading || isWaitingForAI) return;
@@ -590,6 +626,7 @@
 
             isWaitingForAI = true;
             updateStatus('状态：AI 思考中…', 'thinking');
+            updateEndButtonState();
 
             console.log('[AI] 发送消息到 /api/chat:', text.slice(0, 60));
             console.log('[AI] 对话历史:', conversationHistory.length, '条');
@@ -639,6 +676,7 @@
             } finally {
                 // FG-011：无论成功或失败，都要恢复 isWaitingForAI 状态，避免卡死
                 isWaitingForAI = false;
+                updateEndButtonState();
             }
         }
 
@@ -698,6 +736,7 @@
                 console.warn('[TTS] 当前浏览器不支持语音合成（Speech Synthesis）');
                 isSpeaking = false;
                 currentUtterance = null;
+                updateEndButtonState();
                 return;
             }
 
@@ -710,11 +749,13 @@
             utterance.pitch = 1;
             currentUtterance = utterance;
             isSpeaking = true;
+            updateEndButtonState();
 
             const finishSpeaking = () => {
                 if (currentUtterance === utterance) {
                     isSpeaking = false;
                     currentUtterance = null;
+                    updateEndButtonState();
                     if (statusText.textContent === '状态：AI 正在朗读，请稍后再说...') {
                         updateStatus('状态：录音完成，可再次录音', 'idle');
                     }
@@ -745,6 +786,7 @@
                 if (currentUtterance === utterance) {
                     isSpeaking = false;
                     currentUtterance = null;
+                    updateEndButtonState();
                 }
             }
         }
@@ -777,6 +819,7 @@
 
             updateStatus('状态：上传中…', 'uploading');
             hintText.textContent = '正在上传并转写音频…';
+            updateEndButtonState();
         }
 
         /** 切换到"录音中"状态 */
@@ -787,6 +830,7 @@
             hintText.textContent = '再次点击停止录音';
 
             updateStatus('状态：录音中…', 'recording');
+            updateEndButtonState();
         }
 
         /** 恢复到"就绪"状态 */
@@ -796,6 +840,9 @@
 
         /** 恢复按钮和状态点，可指定状态栏文字 */
         function updateUIForReady(message) {
+            // 会话已结束时，不恢复按钮状态
+            if (isSessionEnded) return;
+
             isUploading = false;
             micButton.disabled = false;
             micButton.style.opacity = '';
@@ -808,6 +855,7 @@
             hintText.textContent = '点击麦克风开始练习英语口语';
 
             updateStatus(message, 'idle');
+            updateEndButtonState();
         }
 
         /** 上传失败后恢复按钮，并保留失败状态提示 */
@@ -815,7 +863,94 @@
             updateUIForReady('状态：上传失败，可再次录音');
         }
 
-        console.log('FluentGo frontend loaded ✓ (FG-003录音 + FG-005上传 + FG-007聊天 + FG-008朗读 + FG-009再听 + FG-010历史 + FG-011状态管理)');
+        // =============================================
+        // FG-012：结束会话
+        // =============================================
+
+        /**
+         * 根据当前系统状态更新结束按钮的 disabled 属性。
+         * 只在系统空闲（就绪）时允许点击结束会话。
+         */
+        function updateEndButtonState() {
+            const busy = isRecording || isUploading || isWaitingForAI || isSpeaking || isSessionEnded;
+            endSessionBtn.disabled = busy;
+        }
+
+        /**
+         * 在对话区添加一条简洁的会话结束消息。
+         */
+        function addSessionEndMessage(messageCount) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message ai';
+
+            const label = document.createElement('div');
+            label.className = 'label';
+            label.textContent = '会话结束';
+
+            const content = document.createElement('div');
+            content.className = 'message-content';
+            content.textContent = `本次会话已结束，共记录 ${messageCount} 条用户发言。`;
+
+            messageDiv.appendChild(label);
+            messageDiv.appendChild(content);
+            chatArea.appendChild(messageDiv);
+
+            scrollChatToBottom();
+        }
+
+        /**
+         * 结束当前会话：收集用户发言、禁用交互、显示结束消息。
+         * 仅在系统空闲时执行（内部有逻辑守卫）。
+         */
+        function endSession() {
+            // 逻辑守卫：仅在空闲状态下允许结束
+            if (isSessionEnded || isRecording || isUploading || isWaitingForAI || isSpeaking) {
+                console.warn('[结束] 系统非空闲状态，不允许结束会话');
+                return;
+            }
+
+            // 1. 标记会话结束
+            isSessionEnded = true;
+
+            // 2. 一次性从 conversationHistory 提取用户发言
+            collectedUserMessages = conversationHistory
+                .filter(msg => msg.role === 'user')
+                .map(msg => msg.content);
+
+            console.log('[结束] 收集到', collectedUserMessages.length, '条用户发言');
+
+            // 3. 停止残留朗读，主动重置 isSpeaking
+            if (window.speechSynthesis) {
+                speechSynthesis.cancel();
+            }
+            isSpeaking = false;
+            currentUtterance = null;
+
+            // 4. 禁用交互按钮
+            micButton.disabled = true;
+            micButton.style.opacity = '0.5';
+            micButton.style.cursor = 'not-allowed';
+
+            // 5. 更新 UI
+            updateStatus('状态：会话已结束', 'idle');
+            hintText.textContent = '会话已结束，你的发言已收集';
+
+            // 6. 显示结束消息
+            addSessionEndMessage(collectedUserMessages.length);
+
+            // 7. 更新结束按钮状态（永久禁用）
+            updateEndButtonState();
+        }
+
+        // ---- 结束会话按钮点击 ----
+        endSessionBtn.addEventListener('click', () => {
+            endSession();
+        });
+
+        // 初始化：确保结束按钮与 JS 初始状态同步
+        updateEndButtonState();
+
+        console.log('FluentGo frontend loaded ✓ (FG-003录音 + FG-005上传 + FG-007聊天 + FG-008朗读 + FG-009再听 + FG-010历史 + FG-011状态管理 + FG-012结束会话)');
     </script>
 </body>
 </html>

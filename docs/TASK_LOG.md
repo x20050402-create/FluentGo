@@ -10,7 +10,7 @@
 
 无。
 
-FG-011 已完成并通过真机验收，等待下一个任务指令（FG-012）。
+FG-012 已完成，等待下一个任务指令（FG-013）。
 
 ---
 
@@ -1851,6 +1851,122 @@ cd frontend && python -m http.server 3000
 **下一步建议：**
 
 FG-012：结束会话按钮（点击后停止对话，收集用户所有发言）
+
+---
+
+### FG-012：结束会话按钮
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+在前端增加「结束会话」按钮。用户点击后停止当前会话，禁用继续录音，并收集本次会话里的用户发言，供后续 FG-013 错误分析接口使用。
+
+**当前情况：**
+
+- FG-011 已完成并通过真机验收
+- 前端已有 `conversationHistory`
+- 页面还没有显式的会话结束入口
+- FG-013 需要用户发言列表作为后续分析基础
+
+**本次修改范围：**
+
+- 修改 `frontend/index.html`
+- 新增结束会话按钮、样式、状态变量和结束逻辑
+- 从 `conversationHistory` 提取用户发言到 `collectedUserMessages`
+- 结束后禁用麦克风和结束按钮
+- 更新任务进度文档
+
+**本次明确不修改：**
+
+- 不修改 `backend/main.py`
+- 不修改现有 API 格式
+- 不提前实现 `/api/analyze`
+- 不删除录音、上传、聊天、朗读、再听一遍和对话历史功能
+
+**预计修改文件：**
+
+- `frontend/index.html`
+- `docs/TASK_LOG.md`
+- `docs/PROJECT_STATUS.md`
+- `docs/ROADMAP.md`
+
+**验收标准：**
+
+- [x] 页面有「结束会话」按钮
+- [x] 空闲时可点击，录音/上传/AI 等待/朗读中不可点击
+- [x] 点击后禁用麦克风和结束按钮
+- [x] 点击后显示会话结束消息和收集到的用户发言数量
+- [x] 收集用户发言到 `collectedUserMessages`
+- [x] 不修改后端、不提前实现 FG-013
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `frontend/index.html` — 新增结束会话按钮、`.end-session-btn` 样式、`isSessionEnded` / `collectedUserMessages`、`updateEndButtonState()`、`addSessionEndMessage()`、`endSession()`
+- `docs/TASK_LOG.md` — 更新 FG-012 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号 v0.9.0、已完成功能、下一步
+- `docs/ROADMAP.md` — FG-012 状态更新和计数更新
+
+**实际完成内容：**
+
+- 新增「结束会话」按钮
+- 空闲时允许结束，会话忙碌时禁用
+- 结束时设置 `isSessionEnded = true`
+- 从 `conversationHistory` 一次性提取 `role === 'user'` 的内容到 `collectedUserMessages`
+- 主动取消残留朗读并重置 `isSpeaking`
+- 禁用麦克风和结束按钮
+- 添加结束消息气泡并滚动到底部
+
+**测试命令：**
+
+```bash
+node -e "const fs=require('fs'); const html=fs.readFileSync('frontend/index.html','utf8'); const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]); for (const script of scripts) new Function(script); console.log('JS syntax ok');"
+git diff --check
+python -m http.server 3001 --bind 127.0.0.1
+```
+
+**测试结果：**
+
+- JS 语法检查通过
+- `git diff --check` 无空白错误
+- 浏览器打开本地页面成功
+- 初始状态结束按钮可点击、麦克风可点击
+- 未说话直接结束显示 0 条用户发言
+- 结束后麦克风和结束按钮禁用
+- 状态栏显示「状态：会话已结束」
+- 未修改后端
+
+**遇到的问题：**
+
+- 验收发现：FG-012 代码已在前端实现，但文档仍停留在 FG-011，且改动未提交。
+- 已修复：补齐 `PROJECT_STATUS.md`、`ROADMAP.md`、`TASK_LOG.md` 并提交。
+
+**遗留问题：**
+
+- 当前 `collectedUserMessages` 从 `conversationHistory` 提取，只包含 AI 成功回复后的完整交换；如果后续要求包含 AI 失败轮次的用户发言，可再单独维护用户发言数组。
+
+**是否满足验收标准：**
+
+- [x] 结束按钮存在且空闲时可点击
+- [x] 忙碌状态禁用结束按钮
+- [x] 结束后禁用交互
+- [x] 收集用户发言
+- [x] 不修改后端、不提前实现 FG-013
+- [x] 文档和进度更新
+
+全部通过。
+
+**下一步建议：**
+
+FG-013：错误分析接口（后端 `/api/analyze` 接口，分析用户语法/用词错误）
 
 ---
 
