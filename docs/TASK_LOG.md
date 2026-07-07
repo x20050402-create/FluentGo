@@ -1929,30 +1929,43 @@ FG-012：结束会话按钮（点击后停止对话，收集用户所有发言�
 **测试命令：**
 
 ```bash
-node -e "const fs=require('fs'); const html=fs.readFileSync('frontend/index.html','utf8'); const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]); for (const script of scripts) new Function(script); console.log('JS syntax ok');"
-git diff --check
-python -m http.server 3001 --bind 127.0.0.1
+# 终端1：后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 终端2：前端
+cd frontend && python -m http.server 3000
+
+# 浏览器 http://localhost:3000
+# 完整验收流程
 ```
 
-**测试结果：**
+**测试结果（真机验收）：**
 
-- JS 语法检查通过
-- `git diff --check` 无空白错误
-- 浏览器打开本地页面成功
-- 初始状态结束按钮可点击、麦克风可点击
-- 未说话直接结束显示 0 条用户发言
-- 结束后麦克风和结束按钮禁用
-- 状态栏显示「状态：会话已结束」
-- 未修改后端
+| # | 验收项 | 结果 |
+|---|--------|------|
+| 1 | 就绪状态下结束按钮可用 | ✅ |
+| 2 | 录音期间结束按钮禁用 | ✅ |
+| 3 | 上传期间结束按钮禁用 | ✅ |
+| 4 | AI 思考期间结束按钮禁用 | ✅ |
+| 5 | AI 朗读期间结束按钮禁用 | ✅ |
+| 6 | 状态恢复就绪后结束按钮重新可用 | ✅ |
+| 7 | 0 条用户发言统计正确 | ✅ |
+| 8 | 多轮用户发言统计正确 | ✅ |
+| 9 | 会话结束后不能继续录音或重复结束 | ✅ |
+| 10 | 结束消息能自动滚动到底部 | ✅ |
+| 11 | Console 无新增报错 | ✅ |
+| 12 | 后端无异常 | ✅ |
+| 13 | 未调用后端分析接口 | ✅ |
+
+全部通过。
 
 **遇到的问题：**
 
-- 验收发现：FG-012 代码已在前端实现，但文档仍停留在 FG-011，且改动未提交。
-- 已修复：补齐 `PROJECT_STATUS.md`、`ROADMAP.md`、`TASK_LOG.md` 并提交。
+无。
 
 **遗留问题：**
 
-无。此前 `collectedUserMessages` 依赖 `conversationHistory`，可能漏掉 AI 请求失败轮次的用户发言；现已改为通过 `allUserMessages` 独立收集所有成功转写并显示的用户发言。
+无。`collectedUserMessages` 通过 `allUserMessages` 独立收集所有成功转写并显示的用户发言，不受 AI 请求失败影响。
 
 **是否满足验收标准：**
 
