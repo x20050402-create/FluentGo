@@ -185,6 +185,11 @@
             animation: pulse 1.5s ease-in-out infinite;
         }
 
+        .status-bar .dot.uploading {
+            background: #ff9800;
+            animation: pulse 0.8s ease-in-out infinite;
+        }
+
         /* 录音脉冲动画 */
         @keyframes pulse {
             0%, 100% { opacity: 1; }
@@ -226,9 +231,13 @@
 
     <script>
         // =============================================
-        // FG-003：浏览器录音功能
-        // 使用 MediaRecorder API 录制麦克风音频
+        // FluentGo 前端主逻辑
+        // FG-003: 浏览器录音 (MediaRecorder API)
+        // FG-005: 上传音频 → 显示转录文字
         // =============================================
+
+        // ---- 常量 ----
+        const API_BASE = 'http://localhost:8000';  // 后端地址
 
         // ---- DOM 元素 ----
         const micButton = document.getElementById('micButton');
@@ -245,9 +254,13 @@
         let audioChunks = [];         // 录音数据片段
         let recordedAudioBlob = null; // 录音完成后的完整 Blob
         let isRecording = false;      // 是否正在录音
+        let isUploading = false;      // 是否正在上传
 
         // ---- 按钮点击：开始 / 停止录音 ----
         micButton.addEventListener('click', () => {
+            // 上传中不允许操作
+            if (isUploading) return;
+
             if (isRecording) {
                 stopRecording();
             } else {
@@ -281,19 +294,19 @@
                     }
                 };
 
-                // 录音停止时的处理
+                // 录音停止时的处理（FG-003 + FG-005）
                 mediaRecorder.onstop = () => {
                     // 组装 Blob
                     recordedAudioBlob = new Blob(audioChunks, { type: mimeType });
-                    console.log('[FG-003] 录音完成');
+                    console.log('[录音] 录音完成');
                     console.log('  Blob 大小:', (recordedAudioBlob.size / 1024).toFixed(1), 'KB');
                     console.log('  MIME 类型:', recordedAudioBlob.type);
 
                     // 释放麦克风
                     releaseMicrophone();
 
-                    // 恢复 UI
-                    updateUIForIdle();
+                    // FG-005：自动上传到后端转写
+                    uploadAudio(recordedAudioBlob);
                 };
 
                 // 开始录音（每秒收集一次数据）
@@ -343,7 +356,110 @@
             }
         }
 
+        // =============================================
+        // FG-005：音频上传 + 显示转录文字
+        // =============================================
+
+        /**
+         * 上传录音 Blob 到后端 /api/transcribe
+         * 成功后将转录文字显示在对话区
+         */
+        async function uploadAudio(blob) {
+            if (!blob || blob.size === 0) {
+                console.warn('[上传] Blob 为空，跳过上传');
+                updateUIForIdle();
+                return;
+            }
+
+            isUploading = true;
+            updateUIForUploading();
+
+            // 构建 FormData，字段名必须与后端一致
+            const formData = new FormData();
+            formData.append('file', blob, 'recording.webm');
+
+            console.log('[上传] 正在上传音频到', API_BASE + '/api/transcribe');
+
+            try {
+                const response = await fetch(API_BASE + '/api/transcribe', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    const detail = errorData.detail || `HTTP ${response.status}`;
+                    throw new Error(detail);
+                }
+
+                const data = await response.json();
+                const text = data.text || '';
+
+                console.log('[上传] 转录成功:', text);
+
+                if (text) {
+                    addUserMessage(text);
+                } else {
+                    console.log('[上传] 转录结果为空（可能音频中没有语音）');
+                }
+
+                updateUIForIdle();
+
+            } catch (error) {
+                console.error('[上传] 失败:', error);
+
+                // 检查是否是网络错误（后端未启动）
+                if (error.message === 'Failed to fetch' || error.name === 'TypeError') {
+                    alert('上传失败，请确认后端已启动。\n\n启动命令：\ncd backend\npython -m uvicorn main:app --port 8000');
+                } else {
+                    alert('上传失败：' + error.message);
+                }
+
+                statusBar.childNodes[statusBar.childNodes.length - 1].textContent = '状态：上传失败，可再次录音';
+                statusDot.classList.remove('recording');
+                micButton.classList.remove('recording');
+                micIcon.textContent = '🎤';
+                micText.textContent = '点击开始说话';
+                hintText.textContent = '点击麦克风开始练习英语口语';
+                isUploading = false;
+            }
+        }
+
+        /**
+         * 在对话区添加一条用户消息气泡
+         */
+        function addUserMessage(text) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message user';
+
+            const label = document.createElement('div');
+            label.className = 'label';
+            label.textContent = 'You';
+
+            const content = document.createElement('div');
+            content.textContent = text;
+
+            messageDiv.appendChild(label);
+            messageDiv.appendChild(content);
+            chatArea.appendChild(messageDiv);
+
+            // 自动滚动到底部
+            chatArea.scrollTop = chatArea.scrollHeight;
+        }
+
         // ---- UI 状态切换 ----
+
+        /** 切换到"上传中"状态 */
+        function updateUIForUploading() {
+            micButton.disabled = true;
+            micButton.style.opacity = '0.6';
+            micButton.style.cursor = 'not-allowed';
+
+            statusDot.classList.remove('recording');
+            statusDot.classList.add('uploading');
+            statusBar.childNodes[statusBar.childNodes.length - 1].textContent = '状态：上传中…';
+            hintText.textContent = '正在上传并转写音频…';
+        }
 
         /** 切换到"录音中"状态 */
         function updateUIForRecording() {
@@ -358,16 +474,22 @@
 
         /** 恢复到"就绪"状态 */
         function updateUIForIdle() {
+            isUploading = false;
+            micButton.disabled = false;
+            micButton.style.opacity = '';
+            micButton.style.cursor = '';
             micButton.classList.remove('recording');
+
             micIcon.textContent = '🎤';
             micText.textContent = '点击开始说话';
             hintText.textContent = '点击麦克风开始练习英语口语';
 
             statusDot.classList.remove('recording');
+            statusDot.classList.remove('uploading');
             statusBar.childNodes[statusBar.childNodes.length - 1].textContent = '状态：录音完成，可再次录音';
         }
 
-        console.log('FluentGo frontend loaded ✓ (FG-003: 录音功能就绪)');
+        console.log('FluentGo frontend loaded ✓ (FG-003 录音 + FG-005 上传)');
     </script>
 </body>
 </html>

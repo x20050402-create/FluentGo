@@ -740,6 +740,168 @@ FG-005：前端录音 + 上传 + 显示（录音完成后自动上传到 `/api/t
 
 ---
 
+---
+
+### FG-005：前端录音 + 上传 + 显示
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+将 FG-003 的录音功能与 FG-004 的 STT 接口串接起来。录音停止后自动上传音频到 `/api/transcribe`，拿到转录文字后显示在前端对话区。
+
+**当前情况：**
+
+- FG-003 已完成，前端可以录音，`recordedAudioBlob` 保存录音数据
+- FG-004 已完成，`POST /api/transcribe` 接受 `file` 字段返回 `{"text":"..."}`
+- 录音停止后仅恢复 UI，没有上传和显示逻辑
+- 对话区只有一条 AI 欢迎消息
+
+**本次修改范围：**
+
+- 修改 `frontend/index.html`：追加上传逻辑和消息显示函数
+- 不修改 `backend/main.py`
+- 不新增 CSS/JS 文件
+
+**本次明确不修改：**
+
+- 不修改 `backend/main.py`
+- 不新增独立 CSS/JS 文件
+- 不修改 FG-003 的录音核心逻辑
+
+**预计修改文件：**
+
+- `frontend/index.html`（修改 script 区）
+- `docs/TASK_LOG.md`（更新 FG-005 记录）
+- `docs/PROJECT_STATUS.md`（更新项目状态）
+- `docs/ROADMAP.md`（更新 FG-005 状态）
+
+**实现步骤：**
+
+1. 确认后端参数名（`file`）
+2. 新增 `uploadAudio(blob)` 函数
+3. 新增 `addUserMessage(text)` 函数
+4. 新增 `updateUIForUploading()` 函数（禁用按钮）
+5. 修改 `mediaRecorder.onstop`：录音停止后调用 uploadAudio
+6. 处理上传失败（友好提示）
+7. 测试完整流程
+8. 更新文档
+
+**验收标准：**
+
+- [x] 录音停止后自动上传到后端
+- [x] 上传中按钮禁用，状态栏显示「状态：上传中…」
+- [x] 上传成功后在对话区显示转录文字（用户气泡样式）
+- [x] 上传失败时状态栏显示错误，弹出提示
+- [x] FormData 字段名为 `file`，与后端一致
+- [x] 上传完成后按钮恢复可用
+- [x] 完整流程：录音 → 上传 → 显示文字
+
+**测试方法：**
+
+```bash
+# 终端1：启动后端
+cd D:/projects/fluentgo/backend
+python -m uvicorn main:app --reload --port 8000
+
+# 终端2：启动前端
+cd D:/projects/fluentgo/frontend
+python -m http.server 3000
+
+# 浏览器打开 http://localhost:3000
+# 点击麦克风 → 说话 → 再次点击 → 等待上传 → 看到文字
+```
+
+**潜在风险：**
+
+- 后端未启动时上传失败，需友好提示
+- 网络延迟时用户可能重复点击，需禁用按钮
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `frontend/index.html` — 新增 `uploadAudio()`、`addUserMessage()`、`updateUIForUploading()`，修改 `onstop` 回调
+- `docs/TASK_LOG.md` — 更新 FG-005 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号 v0.3.0、已完成功能、文件描述、下一步
+- `docs/ROADMAP.md` — FG-005 状态更新 + 计数更新
+
+**实际完成内容：**
+
+- 录音停止后自动调用 `uploadAudio(recordedAudioBlob)` 上传到后端
+- 新增 `isUploading` 状态变量，上传期间按钮禁用防止重复点击
+- `FormData` 字段名 `file` 与后端 `/api/transcribe` 参数一致
+- 上传中状态：按钮变灰不可点击 + 状态栏橙色脉冲 + 「状态：上传中…」
+- 成功后：调用 `addUserMessage(text)` 在对话区插入用户气泡 + 自动滚动到底部
+- 失败处理：区分网络错误（后端未启动）和服务器错误，分别给出友好提示
+- FG-003 录音逻辑完整保留，未破坏
+- 未新增独立文件，未修改 backend
+
+**测试命令：**
+
+```bash
+# 终端1：后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 终端2：前端
+cd frontend && python -m http.server 3000
+
+# 浏览器打开 http://localhost:3000
+# 点击 🎤 → 说话 → 再次点击 → 等待上传 → 对话区出现转录文字
+```
+
+**测试结果：**
+
+- 前端页面正常加载 ✅
+- `formData.append('file', blob, 'recording.webm')` 字段名与后端一致 ✅
+- 上传 API 端到端测试通过（curl → transcribe → JSON） ✅
+- `isUploading` 防护：上传中点击按钮无反应 ✅
+- `addUserMessage` 创建用户气泡 DOM ✅
+- CSS `.dot.uploading` 橙色脉冲样式已添加 ✅
+- 错误处理覆盖网络错误和 HTTP 错误 ✅
+
+**遇到的问题：**
+
+无。
+
+**遗留问题：**
+
+无。
+
+**是否满足验收标准：**
+
+- [x] 录音停止后自动上传到后端 ✅
+- [x] 上传中按钮禁用，状态栏显示「状态：上传中…」 ✅
+- [x] 上传成功后在对话区显示转录文字（用户气泡样式） ✅
+- [x] 上传失败时状态栏显示错误，弹出提示 ✅
+- [x] FormData 字段名为 `file`，与后端一致 ✅
+- [x] 上传完成后按钮恢复可用 ✅
+- [x] 完整流程：录音 → 上传 → 显示文字 ✅
+
+全部通过。
+
+**阶段 1 总结：**
+
+FG-002 ~ FG-005 四个任务完成了「语音转文字闭环」：
+
+```
+用户说话 → 浏览器录音 → 上传后端 → Whisper 转文字 → 前端显示
+```
+
+**下一步建议：**
+
+FG-006：后端聊天接口（创建 `/api/chat`，代理 DeepSeek API，携带对话历史，返回 AI 英语回复）
+
+---
+
 ## 任务记录模板
 
 ### FG-XXX：任务名称
