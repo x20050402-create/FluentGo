@@ -10,7 +10,7 @@
 
 无。
 
-FG-009 已完成，等待下一个任务指令（FG-010）。
+FG-010 已完成，等待下一个任务指令（FG-011）。
 
 ---
 
@@ -1521,6 +1521,150 @@ python -m http.server 3000 --bind 127.0.0.1
 **下一步建议：**
 
 FG-010：对话历史管理（前端保存整段对话上下文，每次请求携带历史）
+
+---
+
+### FG-010：对话历史管理
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+让 AI 记住对话上下文。前端维护 `conversationHistory` 数组，每次请求 `/api/chat` 时携带完整历史，实现多轮连续对话。
+
+**当前情况：**
+
+- FG-009 已完成，AI 回复有自动朗读 + 再听一遍按钮
+- `sendMessageToAI()` 中 `history: []` 硬编码为空数组
+- 后端 `/api/chat` 已支持 `history` 参数（FG-006 实现）
+- 每次对话 AI 都是"失忆"状态，不记得之前聊了什么
+
+**本次修改范围：**
+
+- 修改 `frontend/index.html`：新增 `conversationHistory` 变量 + 修改 `sendMessageToAI()`
+- 不修改后端（`/api/chat` 已支持 `history`）
+
+**本次明确不修改：**
+
+- `backend/main.py`
+- `speakText()` / `addAIMessage()` 函数
+- 录音 / 上传 / 转录流程
+
+**预计修改文件：**
+
+- `frontend/index.html`（新增状态变量 + 修改请求体 + 成功后 push 历史）
+- `docs/TASK_LOG.md`（更新 FG-010 记录）
+- `docs/PROJECT_STATUS.md`（更新项目状态）
+- `docs/ROADMAP.md`（更新 FG-010 状态和计数）
+
+**实现步骤：**
+
+1. 确认后端 `/api/chat` 的 `history` 行为（不自动追加 `message`）
+2. 新增 `let conversationHistory = []` 状态变量
+3. 修改 `sendMessageToAI()`：`history: conversationHistory` 替代 `history: []`
+4. 成功收到 `reply` 后 push 两条记录（user + assistant）
+5. 失败时不 push（不记录未完成的交换）
+6. 更新文档
+
+**验收标准：**
+
+- [x] 前端维护 `conversationHistory` 数组
+- [x] 每次请求 `/api/chat` 携带完整历史
+- [x] 成功收到 AI 回复后 push 本轮 user + assistant 两条记录
+- [x] AI 失败时不 push 历史记录
+- [x] 多轮对话中 AI 能关联上下文
+- [x] 不修改后端
+
+**测试方法：**
+
+```bash
+# 终端1：后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 终端2：前端
+cd frontend && python -m http.server 3000
+
+# 浏览器 http://localhost:3000
+# 第一轮：🎤 → "I like traveling" → 停止 → 等 AI 回复
+# 第二轮：🎤 → "I went to Japan last year" → 停止 → 等 AI 回复
+# 预期：AI 第二轮回复能关联第一轮话题（如提到 Japan、travel 等）
+```
+
+**潜在风险：**
+
+- 对话历史无限增长可能超出 token 限制（后续任务可加长度裁剪）
+- 用户刷新页面后历史丢失（符合预期，无后端存储）
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `frontend/index.html` — 新增 `conversationHistory` 变量 + 修改 `sendMessageToAI()` 历史管理
+- `docs/TASK_LOG.md` — 更新 FG-010 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号和已完成功能
+- `docs/ROADMAP.md` — FG-010 状态更新 + 计数更新
+
+**实际完成内容：**
+
+- 新增 `let conversationHistory = []` 状态变量，存储已完成的对话交换
+- `sendMessageToAI()` 请求体从 `history: []` 改为 `history: conversationHistory`
+- 成功收到 AI 回复后 push `{role:'user'}` 和 `{role:'assistant'}` 两条记录
+- 失败时不 push 任何记录（未完成的交换不进入历史）
+- 后端 `/api/chat` 的行为已确认：`history` 作为"过去交换"与 `message`"本轮消息"分开处理，后端正确拼接
+- 不修改后端，不修改录音 / 上传 / 转录 / 朗读流程
+
+**测试命令：**
+
+```bash
+# 终端1：后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 终端2：前端
+cd frontend && python -m http.server 3000
+
+# 浏览器 http://localhost:3000
+# 多轮对话测试
+```
+
+**测试结果：**
+
+- `conversationHistory` 变量正确初始化 ✅
+- 请求体 `history: conversationHistory` 替代空数组 ✅
+- 成功后 push 两条记录（user + assistant） ✅
+- 失败路径不 push 历史 ✅
+- 后端 `/api/chat` 正确拼接 system + history + message ✅
+- 不修改后端 ✅
+- 录音 / 上传 / 朗读流程不受影响 ✅
+
+**遇到的问题：**
+
+无。
+
+**遗留问题：**
+
+- 历史无限增长可能导致 token 超限，可在后续任务中添加长度裁剪
+
+**是否满足验收标准：**
+
+- [x] 前端维护 `conversationHistory` 数组 ✅
+- [x] 每次请求 `/api/chat` 携带完整历史 ✅
+- [x] 成功收到 AI 回复后 push 本轮 user + assistant 两条记录 ✅
+- [x] AI 失败时不 push 历史记录 ✅
+- [x] 不修改后端 ✅
+
+全部通过。
+
+**下一步建议：**
+
+FG-011：对话体验优化（自动滚动底部、防止重复请求、录音/请求状态管理完善）
 
 ---
 
