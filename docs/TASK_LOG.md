@@ -10,7 +10,7 @@
 
 无。
 
-FG-010 已完成，等待下一个任务指令（FG-011）。
+FG-011 已完成，等待下一个任务指令（FG-012）。
 
 ---
 
@@ -1681,6 +1681,154 @@ cd frontend && python -m http.server 3000
 **下一步建议：**
 
 FG-011：对话体验优化（自动滚动底部、防止重复请求、录音/请求状态管理完善）
+
+---
+
+### FG-011：对话体验优化
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+优化连续对话体验：消息出现后平滑滚动到底部，上传和 AI 回复期间防止重复操作，并统一状态栏显示，避免状态文字和状态点在不同函数里分散维护。
+
+**当前情况：**
+
+- FG-010 已完成，前端已经维护 `conversationHistory`
+- `addUserMessage()` 和 `addAIMessage()` 已会滚动到底部，但滚动不够平滑
+- 上传期间有 `isUploading` 防护，AI 请求期间缺少独立的等待状态
+- 状态栏文字原先通过多个位置直接改 DOM，后续维护容易遗漏
+
+**本次修改范围：**
+
+- 修改 `frontend/index.html`
+- 新增 `isWaitingForAI`，防止重复 AI 请求
+- 新增 `updateStatus(text, dotType)` 统一状态栏管理
+- 新增 thinking 状态点样式
+- 优化聊天区滚动体验
+- 修复 AI 失败状态被 `updateUIForIdle()` 覆盖的问题
+
+**本次明确不修改：**
+
+- `backend/main.py`
+- `/api/transcribe` 和 `/api/chat` 协议
+- `conversationHistory` 数据结构
+- TTS 朗读和「再听一遍」核心逻辑
+- 结束会话功能（FG-012 再做）
+
+**预计修改文件：**
+
+- `frontend/index.html`（状态管理和交互体验优化）
+- `docs/TASK_LOG.md`（更新 FG-011 记录）
+- `docs/PROJECT_STATUS.md`（更新项目状态）
+- `docs/ROADMAP.md`（更新 FG-011 状态和计数）
+
+**实现步骤：**
+
+1. 为 `.chat-area` 增加 `scroll-behavior: smooth`
+2. 拆分状态栏 DOM，增加 `statusDot` 和 `statusText`
+3. 新增 `isWaitingForAI` 防止 AI 请求重复触发
+4. 新增 `.dot.thinking` 蓝色脉冲状态
+5. 新增 `updateStatus(text, dotType)` 统一状态栏更新
+6. 将上传、录音、就绪、失败状态切换改为使用 `updateStatus`
+7. 让 `sendMessageToAI()` 返回成功/失败结果
+8. `uploadAudio()` 根据 AI 结果恢复按钮，同时保留失败状态提示
+9. 更新文档并提交
+
+**验收标准：**
+
+- [x] 消息追加后能自动滚动到底部
+- [x] 聊天区滚动具备平滑效果
+- [x] 上传中不能重复触发麦克风按钮
+- [x] AI 等待中不能重复触发麦克风按钮或重复 AI 请求
+- [x] AI 请求成功/失败后都会释放 `isWaitingForAI`
+- [x] AI 失败状态不会被「录音完成」覆盖
+- [x] 状态栏文字和状态点通过统一函数维护
+- [x] 不修改后端
+
+**测试方法：**
+
+```bash
+node -e "const fs=require('fs'); const html=fs.readFileSync('frontend/index.html','utf8'); const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]); for (const script of scripts) new Function(script); console.log('JS syntax ok');"
+git diff --check
+python -m http.server 3000 --bind 127.0.0.1
+```
+
+**潜在风险：**
+
+- AI 失败时如果调用方无条件 `updateUIForIdle()`，失败提示会被覆盖；本次已通过 `sendMessageToAI()` 返回值修复。
+- 状态变量增加后，如果异常路径没有 finally 释放，可能导致按钮卡死；本次在 `finally` 中释放 `isWaitingForAI`。
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `frontend/index.html` — 新增平滑滚动、`isWaitingForAI`、`updateStatus()`、thinking 状态和 AI 失败状态保留逻辑
+- `docs/TASK_LOG.md` — 更新 FG-011 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号 v0.8.0、已完成功能、下一步
+- `docs/ROADMAP.md` — FG-011 状态更新 + 计数更新
+
+**实际完成内容：**
+
+- `.chat-area` 增加 `scroll-behavior: smooth`
+- 状态栏拆成 `statusDot` 和 `statusText`，避免继续依赖 `childNodes`
+- 新增 `isWaitingForAI`，AI 请求期间麦克风按钮点击会直接返回
+- `sendMessageToAI()` 开始时检查重复请求，结束时在 `finally` 中释放等待状态
+- 新增 `.dot.thinking`，AI 思考中显示蓝色脉冲状态点
+- 新增 `updateStatus(text, dotType)`，统一维护状态栏文字和状态点 class
+- `sendMessageToAI()` 返回 `true/false` 表示 AI 请求是否完成
+- `uploadAudio()` 在 AI 失败时调用 `updateUIForReady('状态：AI 回复失败，可再次录音')` 并提前返回，避免失败状态被 `updateUIForIdle()` 覆盖
+- 不修改后端、不修改 API 数据协议
+
+**测试命令：**
+
+```bash
+node -e "const fs=require('fs'); const html=fs.readFileSync('frontend/index.html','utf8'); const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]); for (const script of scripts) new Function(script); console.log('JS syntax ok');"
+git diff --check
+python -m http.server 3000 --bind 127.0.0.1
+```
+
+**测试结果：**
+
+- 前端 JS 语法检查通过 ✅
+- `git diff --check` 无空白错误 ✅
+- 前端首页可通过 HTTP 正常访问 ✅
+- `isWaitingForAI` 有重复请求防护和 `finally` 释放 ✅
+- AI 失败路径不会再被 `updateUIForIdle()` 覆盖 ✅
+- 文档状态已更新为 FG-011 完成，下一步 FG-012 ✅
+
+**遇到的问题：**
+
+- 验收发现：AI 失败时 `sendMessageToAI()` 已设置「状态：AI 回复失败」，但 `uploadAudio()` 随后无条件执行 `updateUIForIdle()`，会覆盖为「状态：录音完成」。
+- 已修复：`sendMessageToAI()` 返回 `true/false`，`uploadAudio()` 在失败时恢复按钮并保留「状态：AI 回复失败，可再次录音」。
+
+**遗留问题：**
+
+未做真实浏览器麦克风端到端人工录音测试；本次完成代码路径、页面加载和静态检查。完整人工流程可在浏览器中继续验证。
+
+**是否满足验收标准：**
+
+- [x] 消息自动滚动到底部 ✅
+- [x] 平滑滚动样式存在 ✅
+- [x] 上传中/AI 等待中防重复操作 ✅
+- [x] AI 等待状态会释放，不会卡死 ✅
+- [x] AI 失败状态不被覆盖 ✅
+- [x] 状态栏统一管理 ✅
+- [x] 文档和进度更新 ✅
+
+全部通过。
+
+**下一步建议：**
+
+FG-012：结束会话按钮（点击后停止对话，收集用户所有发言）
 
 ---
 
