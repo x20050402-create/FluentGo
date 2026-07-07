@@ -10,7 +10,7 @@
 
 无。
 
-FG-008 已完成，等待下一个任务指令（FG-009）。
+FG-009 已完成，等待下一个任务指令（FG-010）。
 
 ---
 
@@ -1383,6 +1383,144 @@ cd frontend && python -m http.server 3000
 **下一步建议：**
 
 FG-009：「再听一遍」按钮（每条 AI 回复旁边加 🔊 按钮，点击重新朗读）
+
+---
+
+### FG-009：「再听一遍」按钮
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+在每条 AI 回复气泡中加入一个 🔊 按钮，用户点击后可以重新朗读这一条 AI 回复，方便反复听、跟读和模仿发音。
+
+**当前情况：**
+
+- FG-008 已完成，AI 回复出现后会自动朗读一次
+- `frontend/index.html` 已有 `speakText(text)` 函数
+- `addAIMessage(text)` 负责创建 AI 回复气泡
+- AI 请求失败时也会通过 `addAIMessage` 显示错误提示
+
+**本次修改范围：**
+
+- 修改 `frontend/index.html`：给正常 AI 回复气泡加入「再听一遍」按钮
+- 修改 `addAIMessage`：增加可选参数，允许错误提示气泡不显示朗读按钮
+- 新增按钮样式，不改变录音、上传、转写、聊天主流程
+
+**本次明确不修改：**
+
+- `backend/main.py`
+- `speakText()` 的核心朗读逻辑
+- 录音 / 上传 / 转写 / 聊天接口流程
+- 对话历史管理（FG-010 再做）
+
+**预计修改文件：**
+
+- `frontend/index.html`（新增 replay 按钮样式和 DOM）
+- `docs/TASK_LOG.md`（更新 FG-009 记录）
+- `docs/PROJECT_STATUS.md`（更新项目状态）
+- `docs/ROADMAP.md`（更新 FG-009 状态和计数）
+
+**实现步骤：**
+
+1. 新增 `.message-content`、`.replay-row`、`.replay-btn` 样式
+2. 将 `addAIMessage(text)` 改为 `addAIMessage(text, enableReplay = true)`
+3. 正常 AI 回复默认显示 🔊 按钮
+4. 点击 🔊 按钮时调用 `speakText(text)`
+5. AI 请求失败气泡调用 `addAIMessage(errorText, false)`，不显示 🔊 按钮
+6. 更新项目进度文档
+
+**验收标准：**
+
+- [x] 每条正常 AI 回复气泡中出现 🔊 按钮
+- [x] 点击 🔊 后调用 `speakText(text)` 重新朗读当前回复
+- [x] AI 失败提示气泡不显示 🔊 按钮
+- [x] 不修改后端
+- [x] 不破坏 FG-008 的自动朗读
+- [x] 不破坏录音 / 上传 / 转写 / 聊天流程
+
+**测试方法：**
+
+```bash
+# 静态检查
+node -e "const fs=require('fs'); const html=fs.readFileSync('frontend/index.html','utf8'); const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]); for (const script of scripts) new Function(script); console.log('JS syntax ok');"
+
+# 前端预览
+cd frontend
+python -m http.server 3000
+```
+
+**潜在风险：**
+
+- 错误气泡如果无条件复用 `addAIMessage`，可能误显示朗读按钮；本次通过 `enableReplay=false` 规避。
+- 按钮需要不影响气泡布局，使用右对齐小图标按钮控制占位。
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `frontend/index.html` — 新增 🔊 replay 按钮样式和 DOM；`addAIMessage` 支持关闭按钮
+- `docs/TASK_LOG.md` — 更新 FG-009 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号 v0.6.1、已完成功能、下一步
+- `docs/ROADMAP.md` — FG-009 状态更新 + 计数更新
+
+**实际完成内容：**
+
+- 新增 `.replay-btn` 小按钮样式，放在 AI 气泡内容下方右侧
+- `addAIMessage(text, enableReplay = true)` 默认给正常 AI 回复添加 🔊 按钮
+- 🔊 按钮点击后复用 `speakText(text)`，重新朗读当前这条回复
+- AI 请求失败路径改为 `addAIMessage('AI reply failed. Please try again.', false)`
+- 错误提示气泡不显示 🔊 按钮，避免朗读失败提示
+- 不修改后端，不修改 `speakText()` 核心逻辑
+
+**测试命令：**
+
+```bash
+node -e "const fs=require('fs'); const html=fs.readFileSync('frontend/index.html','utf8'); const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]); for (const script of scripts) new Function(script); console.log('JS syntax ok');"
+git diff --check
+python -m http.server 3000 --bind 127.0.0.1
+```
+
+**测试结果：**
+
+- 前端 JS 语法检查通过 ✅
+- `addAIMessage` 默认启用 replay 按钮 ✅
+- AI 成功路径继续 `addAIMessage(reply)` + `speakText(reply)` ✅
+- AI 失败路径使用 `addAIMessage(errorText, false)`，不显示 replay 按钮 ✅
+- `speakText()` 未被改动，FG-008 自动朗读逻辑保留 ✅
+- `git diff --check` 无空白问题 ✅
+- 前端首页可通过 HTTP 正常访问 ✅
+
+**遇到的问题：**
+
+无。
+
+**遗留问题：**
+
+未做真实浏览器听觉确认；代码路径已经具备按钮和重新朗读调用。真实音频播放可在浏览器中手动验证。
+
+**是否满足验收标准：**
+
+- [x] 每条正常 AI 回复有 🔊 按钮 ✅
+- [x] 点击 🔊 可重新调用 `speakText(text)` ✅
+- [x] 错误气泡不显示 🔊 按钮 ✅
+- [x] 不修改后端 ✅
+- [x] 不破坏自动朗读 ✅
+- [x] 不破坏现有主流程 ✅
+
+全部通过。
+
+**下一步建议：**
+
+FG-010：对话历史管理（前端保存整段对话上下文，每次请求携带历史）
 
 ---
 

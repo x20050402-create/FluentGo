@@ -93,6 +93,46 @@
             opacity: 0.7;
         }
 
+        .message-content {
+            white-space: pre-wrap;
+        }
+
+        .replay-row {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 8px;
+        }
+
+        .replay-btn {
+            width: 32px;
+            height: 28px;
+            border: none;
+            border-radius: 999px;
+            background: rgba(102, 126, 234, 0.12);
+            color: #4f5fc4;
+            cursor: pointer;
+            font-size: 15px;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.15s, transform 0.15s;
+        }
+
+        .replay-btn:hover {
+            background: rgba(102, 126, 234, 0.2);
+            transform: translateY(-1px);
+        }
+
+        .replay-btn:active {
+            transform: translateY(0);
+        }
+
+        .replay-btn:focus-visible {
+            outline: 2px solid #667eea;
+            outline-offset: 2px;
+        }
+
         /* ===== 底部控制栏 ===== */
         .controls {
             padding: 16px;
@@ -247,6 +287,7 @@
         // FG-005: 上传音频 → 显示转录文字
         // FG-007: AI 聊天请求 + AI 回复显示
         // FG-008: 浏览器朗读 AI 回复 (Speech Synthesis)
+        // FG-009: AI 回复再听一遍按钮
         // =============================================
 
         // ---- 常量 ----
@@ -509,7 +550,7 @@
                 console.error('[AI] 请求失败:', error);
 
                 // 在对话区显示错误气泡
-                addAIMessage('AI reply failed. Please try again.');
+                addAIMessage('AI reply failed. Please try again.', false);
 
                 // 更新状态栏为错误提示（按钮由 updateUIForIdle 恢复）
                 statusBar.childNodes[statusBar.childNodes.length - 1].textContent = '状态：AI 回复失败，可再次录音';
@@ -517,9 +558,10 @@
         }
 
         /**
-         * 在对话区添加一条 AI 消息气泡
+         * 在对话区添加一条 AI 消息气泡。
+         * enableReplay=false 时用于错误提示，不显示“再听一遍”按钮。
          */
-        function addAIMessage(text) {
+        function addAIMessage(text, enableReplay = true) {
             const messageDiv = document.createElement('div');
             messageDiv.className = 'message ai';
 
@@ -528,10 +570,30 @@
             label.textContent = 'AI';
 
             const content = document.createElement('div');
+            content.className = 'message-content';
             content.textContent = text;
 
             messageDiv.appendChild(label);
             messageDiv.appendChild(content);
+
+            if (enableReplay) {
+                const replayRow = document.createElement('div');
+                replayRow.className = 'replay-row';
+
+                const replayButton = document.createElement('button');
+                replayButton.type = 'button';
+                replayButton.className = 'replay-btn';
+                replayButton.textContent = '🔊';
+                replayButton.title = '再听一遍';
+                replayButton.setAttribute('aria-label', '再听一遍这条 AI 回复');
+                replayButton.addEventListener('click', () => {
+                    speakText(text);
+                });
+
+                replayRow.appendChild(replayButton);
+                messageDiv.appendChild(replayRow);
+            }
+
             chatArea.appendChild(messageDiv);
 
             // 自动滚动到底部
@@ -635,7 +697,7 @@
             updateUIForReady('状态：上传失败，可再次录音');
         }
 
-        console.log('FluentGo frontend loaded ✓ (FG-003录音 + FG-005上传 + FG-007聊天 + FG-008朗读)');
+        console.log('FluentGo frontend loaded ✓ (FG-003录音 + FG-005上传 + FG-007聊天 + FG-008朗读 + FG-009再听)');
     </script>
 </body>
 </html>
