@@ -357,6 +357,7 @@
         let isSpeaking = false;       // AI 语音朗读中，防止把朗读声录进去
         let currentUtterance = null;  // 当前朗读实例，用于避免重播时状态误恢复
         let conversationHistory = []; // FG-010：对话历史 [{role, content}, ...]
+        let allUserMessages = [];     // FG-012：所有已成功转写并显示的用户发言
         let isSessionEnded = false;         // FG-012：会话是否已结束
         let collectedUserMessages = [];     // FG-012：收集的用户发言（供 FG-013 使用）
 
@@ -598,6 +599,11 @@
             messageDiv.appendChild(label);
             messageDiv.appendChild(content);
             chatArea.appendChild(messageDiv);
+
+            // FG-012：用户发言一旦成功转写并显示，就进入收集源。
+            // 这样即使后续 AI 请求失败，结束会话时也不会漏掉这句话。
+            allUserMessages.push(text);
+            console.log('[FG-012] 用户发言已记录:', allUserMessages.length, '条');
 
             scrollChatToBottom();
         }
@@ -912,10 +918,8 @@
             // 1. 标记会话结束
             isSessionEnded = true;
 
-            // 2. 一次性从 conversationHistory 提取用户发言
-            collectedUserMessages = conversationHistory
-                .filter(msg => msg.role === 'user')
-                .map(msg => msg.content);
+            // 2. 一次性从独立用户发言源提取，避免 AI 请求失败时漏收用户发言
+            collectedUserMessages = allUserMessages.slice();
 
             console.log('[结束] 收集到', collectedUserMessages.length, '条用户发言');
 

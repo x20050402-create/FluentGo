@@ -1879,7 +1879,7 @@ FG-012：结束会话按钮（点击后停止对话，收集用户所有发言�
 
 - 修改 `frontend/index.html`
 - 新增结束会话按钮、样式、状态变量和结束逻辑
-- 从 `conversationHistory` 提取用户发言到 `collectedUserMessages`
+- 维护独立的 `allUserMessages` 用户发言源，并在结束时复制到 `collectedUserMessages`
 - 结束后禁用麦克风和结束按钮
 - 更新任务进度文档
 
@@ -1910,7 +1910,7 @@ FG-012：结束会话按钮（点击后停止对话，收集用户所有发言�
 
 **实际修改文件：**
 
-- `frontend/index.html` — 新增结束会话按钮、`.end-session-btn` 样式、`isSessionEnded` / `collectedUserMessages`、`updateEndButtonState()`、`addSessionEndMessage()`、`endSession()`
+- `frontend/index.html` — 新增结束会话按钮、`.end-session-btn` 样式、`isSessionEnded` / `allUserMessages` / `collectedUserMessages`、`updateEndButtonState()`、`addSessionEndMessage()`、`endSession()`
 - `docs/TASK_LOG.md` — 更新 FG-012 任务记录
 - `docs/PROJECT_STATUS.md` — 更新版本号 v0.9.0、已完成功能、下一步
 - `docs/ROADMAP.md` — FG-012 状态更新和计数更新
@@ -1920,7 +1920,8 @@ FG-012：结束会话按钮（点击后停止对话，收集用户所有发言�
 - 新增「结束会话」按钮
 - 空闲时允许结束，会话忙碌时禁用
 - 结束时设置 `isSessionEnded = true`
-- 从 `conversationHistory` 一次性提取 `role === 'user'` 的内容到 `collectedUserMessages`
+- 在 `addUserMessage(text)` 中把每条成功转写并显示的用户发言写入 `allUserMessages`
+- 结束会话时从 `allUserMessages` 复制到 `collectedUserMessages`，避免 AI 请求失败时漏收用户发言
 - 主动取消残留朗读并重置 `isSpeaking`
 - 禁用麦克风和结束按钮
 - 添加结束消息气泡并滚动到底部
@@ -1951,7 +1952,7 @@ python -m http.server 3001 --bind 127.0.0.1
 
 **遗留问题：**
 
-- 当前 `collectedUserMessages` 从 `conversationHistory` 提取，只包含 AI 成功回复后的完整交换；如果后续要求包含 AI 失败轮次的用户发言，可再单独维护用户发言数组。
+无。此前 `collectedUserMessages` 依赖 `conversationHistory`，可能漏掉 AI 请求失败轮次的用户发言；现已改为通过 `allUserMessages` 独立收集所有成功转写并显示的用户发言。
 
 **是否满足验收标准：**
 
