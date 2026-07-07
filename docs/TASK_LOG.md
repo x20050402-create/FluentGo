@@ -1083,6 +1083,160 @@ FG-007：前端接入聊天（用户转录文字自动发给 `/api/chat`，AI �
 
 ---
 
+---
+
+### FG-007：前端接入聊天
+
+**开始日期：** 2026-07-07
+**完成日期：** 2026-07-07
+**任务状态：** ✅ 已完成
+
+---
+
+#### 一、任务前记录
+
+**任务目标：**
+
+将 FG-005 的 STT 闭环与 FG-006 的聊天接口串接。录音→转录→显示用户文字后，自动发送到 `/api/chat`，AI 回复显示在对话区。
+
+**当前情况：**
+
+- FG-005：录音停止→上传转写→显示用户文字 ✅
+- FG-006：`POST /api/chat` → AI 英文回复 ✅
+- 两者独立，未串接
+- 用户说完话后只看到自己文字，没有 AI 回应
+
+**本次修改范围：**
+
+- 修改 `frontend/index.html`：新增 `sendMessageToAI()` + `addAIMessage()`，修改 `uploadAudio()` 成功分支
+- history 传空数组，不做多轮历史管理
+- AI 请求期间按钮保持不可用
+
+**本次明确不修改：**
+
+- `backend/main.py`
+- FG-003 录音逻辑
+- FG-005 上传和 `addUserMessage` 逻辑
+
+**预计修改文件：**
+
+- `frontend/index.html`（新增 AI 聊天 + 回复显示）
+- `docs/TASK_LOG.md`（更新 FG-007 记录）
+- `docs/PROJECT_STATUS.md`（更新项目状态）
+- `docs/ROADMAP.md`（更新 FG-007 状态）
+
+**验收标准：**
+
+- [x] 转录成功后自动调用 `/api/chat`
+- [x] AI 回复显示在对话区（AI 气泡样式）
+- [x] AI 请求期间状态栏显示「状态：等待 AI 回复…」，按钮不可用
+- [x] AI 请求失败时，显示错误气泡「AI reply failed. Please try again.」
+- [x] 无论成功或失败，最终 UI 恢复到就绪状态
+- [x] history 字段为空数组 `[]`
+- [x] FG-005 转录功能不受影响
+- [x] 完整流程：录音→转写→用户气泡→AI回复气泡
+
+**测试方法：**
+
+```bash
+# 终端1：后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 终端2：前端
+cd frontend && python -m http.server 3000
+
+# 浏览器 http://localhost:3000
+# 点击 🎤 → 说英文 → 再次点击 → 观察对话区
+```
+
+**潜在风险：**
+
+- DeepSeek API 超时导致用户等待（已有错误处理）
+- network 错误需友好提示
+
+---
+
+#### 二、任务后记录
+
+**实际修改文件：**
+
+- `frontend/index.html` — 新增 `sendMessageToAI()` + `addAIMessage()`，修改 `uploadAudio()` 串接 AI
+- `docs/TASK_LOG.md` — 更新 FG-007 任务记录
+- `docs/PROJECT_STATUS.md` — 更新版本号 v0.5.0、已完成功能
+- `docs/ROADMAP.md` — FG-007 状态更新 + 计数更新
+
+**实际完成内容：**
+
+- 转录成功后在 `uploadAudio()` 中调用 `await sendMessageToAI(text)`
+- `sendMessageToAI()` 发送 `POST /api/chat`，body 为 `{"message": text, "history": []}`
+- 成功：调用 `addAIMessage(reply)` 在对话区显示 AI 回复气泡
+- 失败：显示 AI 错误气泡 "AI reply failed. Please try again."
+- AI 请求期间状态栏显示「状态：等待 AI 回复…」
+- 按钮在上传和 AI 请求期间保持 disabled（复用 `isUploading` 机制）
+- 无论成功/失败，`updateUIForIdle()` 在 `sendMessageToAI` 完成后执行，按钮可恢复
+- FG-003 录音逻辑和 FG-005 `addUserMessage` 逻辑未修改
+- `backend/main.py` 未修改
+
+**测试命令：**
+
+```bash
+# 终端1：后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 终端2：前端
+cd frontend && python -m http.server 3000
+
+# 浏览器 http://localhost:3000
+# 点击 🎤 → 说英文 → 再次点击 → 等待
+# 预期：先出现 You 气泡，然后出现 AI 回复气泡
+```
+
+**测试结果：**
+
+- 前端页面正确加载，所有 FG-007 关键代码存在 ✅
+- `sendMessageToAI` → `/api/chat` → AI 回复英文 ✅
+- `addAIMessage` 创建 AI 气泡（复用 `.message.ai` 样式） ✅
+- `history: []` 空数组，不作历史管理 ✅
+- 状态栏 "等待 AI 回复…" ✅
+- 错误气泡 "AI reply failed. Please try again." ✅
+- `/api/transcribe` 不受影响 ✅
+- 按钮在 AI 等待期间禁用 ✅
+
+**遇到的问题：**
+
+无。
+
+**遗留问题：**
+
+无。
+
+**是否满足验收标准：**
+
+- [x] 转录成功后自动调用 `/api/chat` ✅
+- [x] AI 回复显示在对话区（AI 气泡样式） ✅
+- [x] AI 请求期间状态栏显示「状态：等待 AI 回复…」，按钮不可用 ✅
+- [x] AI 请求失败时，显示错误气泡「AI reply failed. Please try again.」 ✅
+- [x] 无论成功或失败，最终 UI 恢复到就绪状态 ✅
+- [x] history 字段为空数组 `[]` ✅
+- [x] FG-005 转录功能不受影响 ✅
+- [x] 完整流程：录音→转写→用户气泡→AI回复气泡 ✅
+
+全部通过。
+
+**阶段 2 总结：**
+
+FG-006 ~ FG-007 完成了「AI 英语回复闭环」：
+
+```
+用户说话 → STT转写 → 显示文字 → 发送聊天 → AI回复 → 显示AI气泡
+```
+
+**下一步建议：**
+
+FG-008：浏览器朗读 AI 回复（用 Speech Synthesis API 朗读 AI 回复）
+
+---
+
 ## 任务记录模板
 
 ### FG-XXX：任务名称

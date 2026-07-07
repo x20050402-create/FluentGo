@@ -4,7 +4,7 @@
 
 - 项目名称：FluentGo
 - 项目目标：浏览器里的 AI 英语口语陪练
-- 当前版本：v0.4.0（AI 英语陪练对话可用）
+- 当前版本：v0.5.0（完整对话闭环：说→听→回）
 - 最近一次更新：2026-07-07
 
 ---
@@ -21,6 +21,7 @@
 - [x] FG-004：后端 Whisper STT 接口 — POST /api/transcribe 端点已创建
 - [x] FG-005：前端录音 + 上传 + 显示 — 录音后自动上传并显示转录文字
 - [x] FG-006：后端聊天接口 — POST /api/chat 端点已创建，代理 DeepSeek API
+- [x] FG-007：前端接入聊天 — 转录文字自动发送到 AI，显示 AI 回复气泡
 
 ---
 
@@ -52,13 +53,13 @@
 | `backend/.env` | 真实环境变量（用户已填写，不提交） |
 | `backend/test_deepseek.py` | API 连通性测试 |
 | `backend/main.py` | FastAPI 应用（/api/transcribe + /api/chat） |
-| `frontend/index.html` | 前端页面（录音 + 上传 + 显示） |
+| `frontend/index.html` | 前端页面（录音+上传+显示+AI回复） |
 
 ---
 
 ## 下一步
 
-FG-007：前端接入聊天（等待用户指令）
+FG-008：浏览器朗读 AI 回复（等待用户指令）
 
 ---
 
