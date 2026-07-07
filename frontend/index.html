@@ -15,20 +15,25 @@
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             background: #f0f4f8;
+            height: 100vh;
             min-height: 100vh;
             display: flex;
             justify-content: center;
             align-items: center;
+            overflow: hidden;
         }
 
         /* ===== 主容器 ===== */
         .app {
             width: 100%;
             max-width: 480px;
+            height: 100vh;
             min-height: 100vh;
+            max-height: 100vh;
             background: #ffffff;
             display: flex;
             flex-direction: column;
+            overflow: hidden;
             box-shadow: 0 0 20px rgba(0,0,0,0.05);
         }
 
@@ -54,6 +59,7 @@
         /* ===== 对话区 ===== */
         .chat-area {
             flex: 1;
+            min-height: 0;
             padding: 16px;
             overflow-y: auto;
             display: flex;
@@ -317,6 +323,8 @@
         let isRecording = false;      // 是否正在录音
         let isUploading = false;      // 是否正在上传/转写
         let isWaitingForAI = false; // FG-011：是否正在等待 AI 回复
+        let isSpeaking = false;       // AI 语音朗读中，防止把朗读声录进去
+        let currentUtterance = null;  // 当前朗读实例，用于避免重播时状态误恢复
         let conversationHistory = []; // FG-010：对话历史 [{role, content}, ...]
 
         // ---- 按钮点击：开始 / 停止录音 ----
@@ -330,6 +338,10 @@
                 if (isRecording) {
                     stopRecording();
                 } else {
+                    if (isSpeaking) {
+                        updateStatus('状态：AI 正在朗读，请稍后再说...', 'thinking');
+                        return;
+                    }
                     startRecording();
                 }
             } catch (e) {
@@ -519,6 +531,21 @@
         }
 
         /**
+         * FG-011：统一滚动到底部
+         * 使用 requestAnimationFrame 确保 DOM 布局完成后再滚动，避免 scrollHeight 未更新
+         */
+        function scrollChatToBottom() {
+            requestAnimationFrame(() => {
+                const scrollContainer = chatArea;
+
+                scrollContainer.scrollTo({
+                    top: scrollContainer.scrollHeight,
+                    behavior: 'smooth'
+                });
+            });
+        }
+
+        /**
          * 在对话区添加一条用户消息气泡
          */
         function addUserMessage(text) {
@@ -536,8 +563,7 @@
             messageDiv.appendChild(content);
             chatArea.appendChild(messageDiv);
 
-            // 自动滚动到底部
-            chatArea.scrollTop = chatArea.scrollHeight;
+            scrollChatToBottom();
         }
 
         // =============================================
@@ -655,8 +681,7 @@
 
             chatArea.appendChild(messageDiv);
 
-            // 自动滚动到底部
-            chatArea.scrollTop = chatArea.scrollHeight;
+            scrollChatToBottom();
         }
 
         // =============================================
@@ -671,6 +696,8 @@
             // 兼容性检查：不支持时静默跳过，不影响主流程
             if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
                 console.warn('[TTS] 当前浏览器不支持语音合成（Speech Synthesis）');
+                isSpeaking = false;
+                currentUtterance = null;
                 return;
             }
 
@@ -681,6 +708,21 @@
             utterance.lang = 'en-US';
             utterance.rate = 0.9;   // 稍慢于正常语速，方便学习者听清
             utterance.pitch = 1;
+            currentUtterance = utterance;
+            isSpeaking = true;
+
+            const finishSpeaking = () => {
+                if (currentUtterance === utterance) {
+                    isSpeaking = false;
+                    currentUtterance = null;
+                    if (statusText.textContent === '状态：AI 正在朗读，请稍后再说...') {
+                        updateStatus('状态：录音完成，可再次录音', 'idle');
+                    }
+                }
+            };
+
+            utterance.onend = finishSpeaking;
+            utterance.onerror = finishSpeaking;
 
             // 英文语音选择：en-US > 任意 en 开头 > 浏览器默认
             const voices = speechSynthesis.getVoices();
@@ -695,8 +737,16 @@
                 // 找不到英文语音就用浏览器默认
             }
 
-            speechSynthesis.speak(utterance);
-            console.log('[TTS] 开始朗读:', text.slice(0, 60));
+            try {
+                speechSynthesis.speak(utterance);
+                console.log('[TTS] 开始朗读:', text.slice(0, 60));
+            } catch (error) {
+                console.error('[TTS] 朗读失败:', error);
+                if (currentUtterance === utterance) {
+                    isSpeaking = false;
+                    currentUtterance = null;
+                }
+            }
         }
 
         // ---- UI 状态切换 ----

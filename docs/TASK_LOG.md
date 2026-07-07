@@ -10,7 +10,7 @@
 
 无。
 
-FG-011 已完成，等待下一个任务指令（FG-012）。
+FG-011 已完成并通过真机验收，等待下一个任务指令（FG-012）。
 
 ---
 
@@ -1771,60 +1771,82 @@ python -m http.server 3000 --bind 127.0.0.1
 
 **实际修改文件：**
 
-- `frontend/index.html` — 新增平滑滚动、`isWaitingForAI`、`updateStatus()`、thinking 状态和 AI 失败状态保留逻辑
-- `docs/TASK_LOG.md` — 更新 FG-011 任务记录
+- `frontend/index.html` — 新增 `scrollChatToBottom()`、`updateStatus()`、`isWaitingForAI`、`scroll-behavior:smooth`、`.dot.thinking`、AI 朗读防录音、整页滚动约束、状态栏 DOM 拆分
+- `docs/TASK_LOG.md` — 更新 FG-011 任务记录（含真机验收结果）
 - `docs/PROJECT_STATUS.md` — 更新版本号 v0.8.0、已完成功能、下一步
 - `docs/ROADMAP.md` — FG-011 状态更新 + 计数更新
 
 **实际完成内容：**
 
-- `.chat-area` 增加 `scroll-behavior: smooth`
-- 状态栏拆成 `statusDot` 和 `statusText`，避免继续依赖 `childNodes`
-- 新增 `isWaitingForAI`，AI 请求期间麦克风按钮点击会直接返回
+- `.chat-area` 增加 `scroll-behavior: smooth` 和 `min-height: 0`（确保 flex 子元素能正确收缩并出现滚动条）
+- 新增 `scrollChatToBottom()` 函数，使用 `requestAnimationFrame` + `scrollTo({behavior:'smooth'})` 替代直接设置 `scrollTop`，解决 DOM 插入后布局未完成导致 scrollHeight 未更新的问题
+- `body`/`.app` 增加 `height:100vh` + `overflow:hidden`，确保滚动只发生在 `.chat-area` 内部，整页不滚动
+- 状态栏拆成 `statusDot` 和 `statusText`，不再依赖 `childNodes`
+- 新增 `isWaitingForAI`，AI 请求期间麦克风按钮点击会被拦截
 - `sendMessageToAI()` 开始时检查重复请求，结束时在 `finally` 中释放等待状态
 - 新增 `.dot.thinking`，AI 思考中显示蓝色脉冲状态点
 - 新增 `updateStatus(text, dotType)`，统一维护状态栏文字和状态点 class
 - `sendMessageToAI()` 返回 `true/false` 表示 AI 请求是否完成
-- `uploadAudio()` 在 AI 失败时调用 `updateUIForReady('状态：AI 回复失败，可再次录音')` 并提前返回，避免失败状态被 `updateUIForIdle()` 覆盖
+- `uploadAudio()` 根据 `sendMessageToAI()` 返回值决定最终 UI 状态，AI 失败时保留错误提示
+- 新增 AI 朗读期间（`speechSynthesis.speaking`）禁止录音的逻辑，避免把 AI 语音录进去
 - 不修改后端、不修改 API 数据协议
 
 **测试命令：**
 
 ```bash
-node -e "const fs=require('fs'); const html=fs.readFileSync('frontend/index.html','utf8'); const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]); for (const script of scripts) new Function(script); console.log('JS syntax ok');"
-git diff --check
-python -m http.server 3000 --bind 127.0.0.1
+# 终端1：启动后端
+cd backend && python -m uvicorn main:app --port 8000
+
+# 终端2：启动前端
+cd frontend && python -m http.server 3000
+
+# 浏览器打开 http://localhost:3000
+# 完整流程测试：多轮录音 → 上传 → AI 回复 → 朗读 → 再听 → 滚动
 ```
 
-**测试结果：**
+**测试结果（真机验收）：**
 
-- 前端 JS 语法检查通过 ✅
-- `git diff --check` 无空白错误 ✅
-- 前端首页可通过 HTTP 正常访问 ✅
-- `isWaitingForAI` 有重复请求防护和 `finally` 释放 ✅
-- AI 失败路径不会再被 `updateUIForIdle()` 覆盖 ✅
-- 文档状态已更新为 FG-011 完成，下一步 FG-012 ✅
+| # | 验收项 | 结果 |
+|---|--------|------|
+| 1 | 页面初始状态正常（绿色 dot + 就绪） | ✅ |
+| 2 | 录音状态正常（红色 dot + 录音中…） | ✅ |
+| 3 | 上传/转写状态正常（橙色 dot + 上传中…） | ✅ |
+| 4 | AI 思考状态正常（蓝色 dot + AI 思考中…） | ✅ |
+| 5 | AI 回复完成后恢复就绪状态 | ✅ |
+| 6 | 对话区能自动平滑滚动到底部 | ✅ |
+| 7 | AI 朗读期间不能开始录音 | ✅ |
+| 8 | AI 朗读结束后可以继续录音 | ✅ |
+| 9 | 后端 `/api/transcribe` 返回 200 | ✅ |
+| 10 | 后端 `/api/chat` 返回 200 | ✅ |
+| 11 | 原有功能未被破坏（录音/上传/聊天/朗读/再听/历史） | ✅ |
+
+全部通过。
 
 **遇到的问题：**
 
-- 验收发现：AI 失败时 `sendMessageToAI()` 已设置「状态：AI 回复失败」，但 `uploadAudio()` 随后无条件执行 `updateUIForIdle()`，会覆盖为「状态：录音完成」。
-- 已修复：`sendMessageToAI()` 返回 `true/false`，`uploadAudio()` 在失败时恢复按钮并保留「状态：AI 回复失败，可再次录音」。
+1. **AI 失败状态被覆盖**：`sendMessageToAI()` 设置「状态：AI 回复失败」后，`uploadAudio()` 无条件执行 `updateUIForIdle()` 将其覆盖。修复：`sendMessageToAI()` 返回 `true/false`，`uploadAudio()` 根据返回值决定最终状态。
+2. **对话区不滚动**：真机测试发现 `chatArea.scrollTop = chatArea.scrollHeight` 在 `appendChild` 后立即执行，此时浏览器未完成布局，`scrollHeight` 仍是旧值。修复：新增 `scrollChatToBottom()` 使用 `requestAnimationFrame` 推迟到布局完成后执行，并用 `scrollTo({behavior:'smooth'})` 实现平滑滚动。
+3. **整页滚动条**：body 和 .app 缺少高度约束，长对话会导致整页出现滚动条而非仅对话区滚动。修复：`body`/`.app` 加 `height:100vh` + `overflow:hidden`，`.chat-area` 加 `min-height:0`。
 
 **遗留问题：**
 
-未做真实浏览器麦克风端到端人工录音测试；本次完成代码路径、页面加载和静态检查。完整人工流程可在浏览器中继续验证。
+无。
 
 **是否满足验收标准：**
 
-- [x] 消息自动滚动到底部 ✅
-- [x] 平滑滚动样式存在 ✅
-- [x] 上传中/AI 等待中防重复操作 ✅
-- [x] AI 等待状态会释放，不会卡死 ✅
-- [x] AI 失败状态不被覆盖 ✅
-- [x] 状态栏统一管理 ✅
-- [x] 文档和进度更新 ✅
+- [x] 页面初始状态正常 ✅
+- [x] 录音状态正常（红色 dot） ✅
+- [x] 上传/转写状态正常（橙色 dot） ✅
+- [x] AI 思考状态正常（蓝色 dot） ✅
+- [x] AI 回复完成后恢复就绪 ✅
+- [x] 对话区自动平滑滚动到底部 ✅
+- [x] AI 朗读期间不能开始录音 ✅
+- [x] AI 朗读结束后可以继续录音 ✅
+- [x] 后端 /api/transcribe 和 /api/chat 均返回 200 ✅
+- [x] 原有功能未被破坏 ✅
+- [x] 文档和进度已更新 ✅
 
-全部通过。
+全部通过（真机验收）。
 
 **下一步建议：**
 
