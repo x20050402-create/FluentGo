@@ -186,34 +186,96 @@ def _extract_json(text: str) -> dict | None:
     1. 直接解析
     2. 从 markdown 代码块中提取（```json ... ```）
     3. 从文本中匹配首个 { ... } 结构
+    4. 修复常见缺陷（trailing comma）后重试所有步骤
 
     返回 None 表示无法提取。
     """
     text = text.strip()
 
+    def _try_parse(json_str: str, label: str) -> dict | None:
+        """尝试解析 JSON，失败时记录详细错误。"""
+        try:
+            return json.loads(json_str)
+        except json.JSONDecodeError as e:
+            print(f"[JSON提取] {label} 失败: {e}")
+            # 打印出错位置附近的内容，方便定位
+            pos = e.pos
+            snippet = json_str[max(0, pos-40):pos+40]
+            print(f"[JSON提取] 出错位置附近: ...{snippet}...")
+            return None
+
+    def _repair_trailing_commas(json_str: str) -> str:
+        """
+        修复常见的 AI 生成 JSON 缺陷：多余的尾随逗号。
+
+        例如 {"a":1,} → {"a":1}
+             [{"a":1},] → [{"a":1}]
+        """
+        # 去除 }, 后面紧跟 ] 或 } 的情况
+        repaired = re.sub(r',\s*}', '}', json_str)
+        repaired = re.sub(r',\s*]', ']', repaired)
+        return repaired
+
     # 1. 直接解析
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
+    result = _try_parse(text, "直接解析")
+    if result is not None:
+        return result
 
     # 2. 尝试 markdown 代码块
-    match = re.search(r'```(?:json)?\s*([\s\S]*?)```', text)
-    if match:
-        try:
-            return json.loads(match.group(1).strip())
-        except json.JSONDecodeError:
-            pass
+    markdown_match = re.search(r'```(?:json)?\s*([\s\S]*?)```', text)
+    if markdown_match:
+        result = _try_parse(markdown_match.group(1).strip(), "markdown代码块")
+        if result is not None:
+            return result
 
     # 3. 尝试匹配首个 { ... } JSON 对象
-    match = re.search(r'\{[\s\S]*\}', text)
-    if match:
-        try:
-            return json.loads(match.group(0))
-        except json.JSONDecodeError:
-            pass
+    object_match = re.search(r'\{[\s\S]*\}', text)
+    if object_match:
+        result = _try_parse(object_match.group(0), "正则提取{...}")
+        if result is not None:
+            return result
+
+    # 4. 修复 trailing comma 后重试所有步骤
+    print("[JSON提取] 前3步均失败，尝试修复 trailing comma 后重试...")
+
+    # 4a. 修复后直接解析
+    repaired_text = _repair_trailing_commas(text)
+    if repaired_text != text:
+        result = _try_parse(repaired_text, "修复trailing comma+直接解析")
+        if result is not None:
+            return result
+
+    # 4b. 修复 markdown 代码块
+    if markdown_match:
+        repaired_block = _repair_trailing_commas(markdown_match.group(1).strip())
+        result = _try_parse(repaired_block, "修复trailing comma+markdown代码块")
+        if result is not None:
+            return result
+
+    # 4c. 修复正则提取的 {...} 块
+    object_match = re.search(r'\{[\s\S]*\}', text)
+    if object_match:
+        repaired_block = _repair_trailing_commas(object_match.group(0))
+        result = _try_parse(repaired_block, "修复trailing comma+正则提取")
+        if result is not None:
+            return result
 
     return None
+
+
+def _normalize_text(text: str) -> str:
+    """
+    标准化文本用于比对 AI 返回的 original 是否来自用户原句。
+
+    处理规则：
+    - lowercase
+    - 去标点
+    - 去多余空格
+    """
+    text = text.lower()
+    text = re.sub(r"[^\w\s]|_", "", text, flags=re.UNICODE)
+    text = re.sub(r"\s+", " ", text)
+    return text.strip()
 
 
 # =============================================
@@ -284,10 +346,19 @@ def chat(request: ChatRequest):
         response = chat_client.chat.completions.create(
             model=DEEPSEEK_MODEL,
             messages=messages,
-            max_tokens=200,
+            max_tokens=500,
             temperature=0.8,  # 略微随机，让对话更自然
         )
-        reply = response.choices[0].message.content
+        choice = response.choices[0]
+        reply = choice.message.content
+        finish_reason = getattr(choice, "finish_reason", None)
+        usage = getattr(response, "usage", None)
+
+        print(
+            f"[聊天调试] finish_reason={finish_reason} "
+            f"reply_length={len(reply)} usage={usage}",
+            flush=True,
+        )
         print(f"[聊天] AI 回复: {reply[:80]}...")
 
         return ChatResponse(reply=reply)
@@ -367,6 +438,7 @@ def analyze(request: AnalyzeRequest):
         "- If all sentences are correct, return an empty analysis array and a positive summary.\n"
         "- 'issue' must be in Chinese. 'summary' must be in Chinese.\n"
         "- The 'original' field must be an EXACT copy of one of the student's sentences — do NOT modify or rephrase it.\n"
+        "- Keep each issue and summary concise so the JSON stays complete.\n"
         "- Only return the JSON object, no markdown code blocks, no extra text."
     )
 
@@ -387,8 +459,8 @@ def analyze(request: AnalyzeRequest):
                 model=DEEPSEEK_MODEL,
                 messages=messages,
                 response_format={"type": "json_object"},
-                max_tokens=2000,
-                temperature=0.3,
+                max_tokens=4000,
+                temperature=0.1,
             )
         except APIStatusError as e:
             # 如果模型不支持 response_format 参数，回退到无格式模式
@@ -397,8 +469,8 @@ def analyze(request: AnalyzeRequest):
                 response = chat_client.chat.completions.create(
                     model=DEEPSEEK_MODEL,
                     messages=messages,
-                    max_tokens=2000,
-                    temperature=0.3,
+                    max_tokens=4000,
+                    temperature=0.1,
                 )
             else:
                 raise
@@ -428,7 +500,7 @@ def analyze(request: AnalyzeRequest):
     # ---- 5. 解析 JSON ----
     data = _extract_json(reply)
     if data is None:
-        print(f"[分析] AI 返回无法解析的 JSON: {reply[:300]}...")
+        print(f"[分析] AI 返回无法解析的 JSON（前 1000 字符）: {reply[:1000]}")
         raise HTTPException(
             status_code=502,
             detail="AI 分析结果格式异常，请稍后重试"
@@ -446,10 +518,19 @@ def analyze(request: AnalyzeRequest):
         )
 
     # ---- 7. 校验 original 来自本次请求的真实消息 ----
-    request_originals = set(request.messages)
+    # 使用标准化文本比对，允许模型提取用户长句中的连续子句，
+    # 但仍然拒绝模型编造请求中不存在的原句。
+    request_originals = [_normalize_text(message) for message in request.messages]
     for item in result.analysis:
-        if item.original not in request_originals:
+        normalized_original = _normalize_text(item.original)
+        original_exists = any(
+            normalized_original and normalized_original in request_original
+            for request_original in request_originals
+        )
+
+        if not original_exists:
             print(f"[分析] 模型生成了未在请求中的原句: '{item.original}'")
+            print(f"[分析] 标准化后: '{normalized_original}'")
             print(f"[分析] 请求中的消息: {request.messages}")
             raise HTTPException(
                 status_code=502,
@@ -494,14 +575,10 @@ async def transcribe_audio(file: UploadFile = File(...)):
         if not audio_bytes or len(audio_bytes) == 0:
             raise HTTPException(status_code=400, detail="上传的文件为空，请重新录音后上传。")
 
-        # ---- 调试：保存原始上传音频 ----
-        debug_path = Path(__file__).parent / "debug_upload.webm"
-        with open(debug_path, "wb") as f:
-            f.write(audio_bytes)
+        # ---- 调试日志：不要写入 backend/，避免 uvicorn --reload 因文件变化重启 ----
         print(f"[调试] 上传文件名: {file.filename}")
         print(f"[调试] Content-Type: {file.content_type}")
         print(f"[调试] 文件大小: {len(audio_bytes)} bytes ({len(audio_bytes)/1024:.1f} KB)")
-        print(f"[调试] 已保存到: {debug_path}")
 
         # 写入临时文件
         tmp_fd, tmp_path = tempfile.mkstemp(suffix=suffix)

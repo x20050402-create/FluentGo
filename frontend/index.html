@@ -518,53 +518,85 @@
             const formData = new FormData();
             formData.append('file', blob, 'recording.webm');
 
-            console.log('[上传] 正在上传音频到', API_BASE + '/api/transcribe');
+            const transcribeUrl = API_BASE + '/api/transcribe';
+            let currentStage = '准备上传';
 
+            console.log('[上传] 当前阶段:', currentStage);
+            console.log('[上传] fetch开始:', transcribeUrl);
+
+            // 阶段1：上传音频到 /api/transcribe
+            let response;
             try {
-                const response = await fetch(API_BASE + '/api/transcribe', {
+                currentStage = '语音转文字请求';
+                console.log('[上传] 当前阶段:', currentStage);
+
+                response = await fetch(transcribeUrl, {
                     method: 'POST',
                     body: formData,
                 });
+
+                console.log('[上传] response.status:', response.status, response.statusText);
 
                 if (!response.ok) {
                     const errorData = await response.json().catch(() => ({}));
                     const detail = errorData.detail || `HTTP ${response.status}`;
                     throw new Error(detail);
                 }
+            } catch (error) {
+                console.error('[上传] 阶段失败:', currentStage, error);
+                console.error('[上传] 失败 message:', error?.message);
+                console.error('[上传] 失败 stack:', error?.stack);
+                updateUIForReady('状态：语音转文字失败，请检查后端连接');
+                alert('语音转文字失败，请检查后端连接');
+                return;
+            }
 
-                const data = await response.json();
-                const text = data.text || '';
+            // 阶段2：解析 /api/transcribe 返回 JSON
+            let data;
+            try {
+                currentStage = '解析转写响应';
+                console.log('[上传] 当前阶段:', currentStage);
 
-                console.log('[上传] 转录成功:', text);
+                data = await response.json();
+                console.log('[上传] 返回data:', data);
+            } catch (error) {
+                console.error('[上传] 阶段失败:', currentStage, error);
+                console.error('[上传] 失败 message:', error?.message);
+                console.error('[上传] 失败 stack:', error?.stack);
+                updateUIForReady('状态：服务器返回格式错误');
+                alert('服务器返回格式错误');
+                return;
+            }
 
-                if (text) {
-                    addUserMessage(text);
+            const text = data.text || '';
 
-                    // FG-007：自动发送转录文字到 AI 聊天接口
-                    const aiSucceeded = await sendMessageToAI(text);
-                    if (!aiSucceeded) {
-                        updateUIForReady('状态：AI 回复失败，可再次录音');
-                        return;
-                    }
-                } else {
-                    console.log('[上传] 转录结果为空（可能音频中没有语音）');
+            console.log('[上传] 转录成功:', text);
+
+            if (!text) {
+                console.log('[上传] 转录结果为空（可能音频中没有语音）');
+                updateUIForIdle();
+                return;
+            }
+
+            addUserMessage(text);
+
+            // 阶段3：自动发送转录文字到 AI 聊天接口
+            try {
+                currentStage = 'AI回复请求';
+                console.log('[上传] 当前阶段:', currentStage);
+
+                const aiSucceeded = await sendMessageToAI(text);
+                if (!aiSucceeded) {
+                    throw new Error('sendMessageToAI returned false');
                 }
 
                 updateUIForIdle();
-
             } catch (error) {
-                console.error('[上传] 失败:', error);
-                console.error('[上传] 失败对象:', error);
+                console.error('[上传] 阶段失败:', currentStage, error);
                 console.error('[上传] 失败 message:', error?.message);
                 console.error('[上传] 失败 stack:', error?.stack);
-                updateUIForUploadFailed();
-
-                // 检查是否是网络错误（后端未启动）
-                if (error.message === 'Failed to fetch' || error.name === 'TypeError') {
-                    alert('上传失败，请确认后端已启动。\n\n启动命令：\ncd backend\npython -m uvicorn main:app --port 8000');
-                } else {
-                    alert('上传失败：' + error.message);
-                }
+                updateUIForReady('状态：AI回复失败，可再次录音');
+                alert('AI回复失败');
             }
         }
 
@@ -737,6 +769,14 @@
          * 使用浏览器 Speech Synthesis API 朗读英文文本。
          * 自动选择英文语音（优先 en-US），朗读前先停止之前的朗读避免重叠。
          */
+        function cleanTextForSpeech(text) {
+            return text
+                .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '')
+                .replace(/[\uFE0E\uFE0F\u200D]/g, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
         function speakText(text) {
             // 兼容性检查：不支持时静默跳过，不影响主流程
             if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
@@ -750,7 +790,16 @@
             // 每次朗读前先停止之前的朗读，避免多条 AI 回复时语音重叠
             speechSynthesis.cancel();
 
-            const utterance = new SpeechSynthesisUtterance(text);
+            const speechText = cleanTextForSpeech(text);
+            if (!speechText) {
+                console.warn('[TTS] 清理后没有可朗读内容，跳过朗读');
+                isSpeaking = false;
+                currentUtterance = null;
+                updateEndButtonState();
+                return;
+            }
+
+            const utterance = new SpeechSynthesisUtterance(speechText);
             utterance.lang = 'en-US';
             utterance.rate = 0.9;   // 稍慢于正常语速，方便学习者听清
             utterance.pitch = 1;
@@ -787,7 +836,7 @@
 
             try {
                 speechSynthesis.speak(utterance);
-                console.log('[TTS] 开始朗读:', text.slice(0, 60));
+                console.log('[TTS] 开始朗读:', speechText.slice(0, 60));
             } catch (error) {
                 console.error('[TTS] 朗读失败:', error);
                 if (currentUtterance === utterance) {
